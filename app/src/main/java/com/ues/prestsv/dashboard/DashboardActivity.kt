@@ -35,6 +35,7 @@ class DashboardActivity : AppCompatActivity() {
         override fun onAvailable(network: Network) {
             super.onAvailable(network)
             onlineFlow.value = true
+            // Al volver la red se intenta subir lo pendiente
             CloudSyncWorker.encolarSincronizacionInmediata(applicationContext)
         }
 
@@ -88,6 +89,7 @@ class DashboardActivity : AppCompatActivity() {
             connectivityManager?.registerDefaultNetworkCallback(networkCallback)
         } catch (_: Exception) {}
 
+        // Sincronización inicial al abrir la app
         CloudSyncWorker.encolarSincronizacionInmediata(this)
 
         val bottomNavigation = findViewById<BottomNavigationView>(R.id.bottomNavigation)
@@ -123,6 +125,7 @@ class DashboardActivity : AppCompatActivity() {
         }
     }
 
+    /** Solo pinta el badge. Ya no encola trabajo aquí (evita el ciclo de re-encolado). */
     private fun actualizarBadgeConexion(isOnline: Boolean, pendientes: Int) {
         when {
             isOnline && pendientes == 0 -> {
@@ -134,7 +137,6 @@ class DashboardActivity : AppCompatActivity() {
                 tvEstadoConexionGlobal.text = "↻ Subiendo ($pendientes)"
                 tvEstadoConexionGlobal.setBackgroundResource(R.drawable.bg_status_inactivo)
                 tvEstadoConexionGlobal.setTextColor(ContextCompat.getColor(this, R.color.badge_role_text))
-                CloudSyncWorker.encolarSincronizacionInmediata(this)
             }
             !isOnline && pendientes > 0 -> {
                 tvEstadoConexionGlobal.text = "● Offline ($pendientes local)"

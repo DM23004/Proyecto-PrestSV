@@ -1,7 +1,11 @@
+@file:Suppress("DEPRECATION")
+
 package com.ues.prestsv.auth
 
+import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
+import android.util.Log
 import android.util.Patterns
 import android.widget.Button
 import android.widget.EditText
@@ -9,32 +13,73 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInClient
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.ues.prestsv.R
+import com.ues.prestsv.dashboard.DashboardActivity
 import com.ues.prestsv.dataconnect.PrestsvConnector
 import com.ues.prestsv.dataconnect.execute
 import com.ues.prestsv.dataconnect.instance
+import com.ues.prestsv.sync.CloudSyncWorker
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class RegisterActivity : AppCompatActivity() {
 
     private lateinit var auth: FirebaseAuth
+    private lateinit var googleSignInClient: GoogleSignInClient
 
     private var isPasswordVisible = false
     private var isRegistering = false
+
+    private val googleSignInLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+            try {
+                val account = task.getResult(ApiException::class.java)
+                val idToken = account?.idToken
+                if (idToken != null) {
+                    autenticarConFirebaseGoogle(idToken)
+                } else {
+                    finalizarConError(
+                        findViewById(R.id.btnAccionPrincipal),
+                        "No se pudo obtener el token de Google."
+                    )
+                }
+            } catch (e: ApiException) {
+                Log.e("RegisterActivity", "Error en Google Sign-In: ${e.statusCode}", e)
+                finalizarConError(
+                    findViewById(R.id.btnAccionPrincipal),
+                    "Error al registrarse con Google (${e.statusCode})."
+                )
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_register)
 
         auth = FirebaseAuth.getInstance()
+
+        // Configuración de Google Sign-In Client
+        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestIdToken(getString(R.string.default_web_client_id))
+            .requestEmail()
+            .build()
+        googleSignInClient = GoogleSignIn.getClient(this, gso)
 
         // =====================================================
         // REFERENCIAS
@@ -104,6 +149,19 @@ class RegisterActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
+            // Validar límite máximo de 3 cuentas en almacenamiento local
+            val cuentasGuardadas = SessionAndOfflineAuthManager.obtenerListaCuentasGuardadas(this)
+            val yaExisteEnDispositivo = cuentasGuardadas.any { it.email.equals(email, ignoreCase = true) }
+
+            if (!yaExisteEnDispositivo && cuentasGuardadas.size >= 3) {
+                Toast.makeText(
+                    this,
+                    "Límite alcanzado: Este dispositivo ya tiene 3 cuentas guardadas.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+
             // =================================================
             // BLOQUEAR BOTÓN
             // =================================================
@@ -137,14 +195,28 @@ class RegisterActivity : AppCompatActivity() {
         }
 
         // =====================================================
-        // GOOGLE
+        // GOOGLE SIGN-IN / REGISTRO
         // =====================================================
         btnGoogle.setOnClickListener {
-            Toast.makeText(
-                this,
-                "Registro con Google próximamente.",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (isRegistering) return@setOnClickListener
+
+            if (!SessionAndOfflineAuthManager.hayInternet(this)) {
+                Toast.makeText(this, "El registro con Google requiere conexión a internet.", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            val cuentasGuardadas = SessionAndOfflineAuthManager.obtenerListaCuentasGuardadas(this)
+            if (cuentasGuardadas.size >= 3) {
+                Toast.makeText(this, "Límite alcanzado: Este dispositivo ya tiene 3 cuentas guardadas.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+
+            isRegistering = true
+            cambiarEstadoBoton(btnAccionPrincipal, false)
+            googleSignInClient.signOut().addOnCompleteListener {
+                val signInIntent = googleSignInClient.signInIntent
+                googleSignInLauncher.launch(signInIntent)
+            }
         }
 
         // =====================================================
@@ -160,6 +232,109 @@ class RegisterActivity : AppCompatActivity() {
             }
             etContrasena.setSelection(etContrasena.text.length)
         }
+    }
+
+    // =========================================================
+    // AUTENTICAR CON GOOGLE EN FIREBASE
+    // =========================================================
+    private fun autenticarConFirebaseGoogle(idToken: String) {
+        val credential = GoogleAuthProvider.getCredential(idToken, null)
+        val btnAccionPrincipal = findViewById<Button>(R.id.btnAccionPrincipal)
+
+        auth.signInWithCredential(credential)
+            .addOnCompleteListener(this) { task ->
+                if (task.isSuccessful) {
+                    val usuario = auth.currentUser
+                    if (usuario != null) {
+                        validarOGuardarGoogleEnDataConnect(usuario, btnAccionPrincipal)
+                    } else {
+                        finalizarConError(btnAccionPrincipal, "No se pudo obtener la cuenta de usuario.")
+                    }
+                } else {
+                    finalizarConError(
+                        btnAccionPrincipal,
+                        "Error al autenticar con Firebase: ${task.exception?.localizedMessage}"
+                    )
+                }
+            }
+    }
+
+    // =========================================================
+    // CREAR O VALIDAR USUARIO GOOGLE EN DATA CONNECT Y LOCAL
+    // =========================================================
+    private fun validarOGuardarGoogleEnDataConnect(usuario: FirebaseUser, boton: Button) {
+        lifecycleScope.launch {
+            try {
+                val connector = PrestsvConnector.instance
+                val response = connector.getUserByUid.execute(uid = usuario.uid)
+                val userData = response.data.users.firstOrNull()
+
+                val adminId: UUID
+                if (userData == null) {
+                    val nombreGoogle = usuario.displayName?.ifBlank { null } ?: "Administrador PrestSV"
+                    val emailGoogle = usuario.email ?: ""
+
+                    connector.createUser.execute(
+                        uid = usuario.uid,
+                        nombre = nombreGoogle,
+                        email = emailGoogle,
+                        rol = "ADMIN",
+                        preferenciaTema = false,
+                        notificacionesActivas = true
+                    )
+
+                    val newResponse = connector.getUserByUid.execute(uid = usuario.uid)
+                    val newUser = newResponse.data.users.firstOrNull()
+                        ?: throw IllegalStateException("Error al sincronizar el nuevo usuario registrado.")
+
+                    adminId = newUser.id
+                } else {
+                    val rol = userData.rol.trim().uppercase()
+                    if (rol != "ADMIN") {
+                        auth.signOut()
+                        finalizarConError(boton, "No tienes permisos para acceder a este sistema.")
+                        return@launch
+                    }
+                    adminId = userData.id
+                }
+
+                val emailFinal = usuario.email ?: ""
+                val nombreFinal = usuario.displayName?.ifBlank { null } ?: userData?.nombre ?: "Administrador PrestSV"
+
+                SessionAndOfflineAuthManager.guardarCuentaLocal(
+                    context = this@RegisterActivity,
+                    uid = usuario.uid,
+                    adminId = adminId,
+                    email = emailFinal,
+                    passwordPlain = "",
+                    nombre = nombreFinal,
+                    rol = "ADMIN",
+                    recordarEnDispositivo = true
+                )
+
+                SessionAndOfflineAuthManager.isSessionActiveInRam = true
+                CloudSyncWorker.encolarSincronizacionInmediata(this@RegisterActivity)
+
+                habilitarRegistro(boton)
+                abrirDashboard()
+
+            } catch (e: Exception) {
+                Log.e("RegisterActivity", "Error al procesar registro Google en Data Connect", e)
+                auth.signOut()
+                finalizarConError(
+                    boton,
+                    "Error al vincular cuenta de Google: ${e.localizedMessage ?: "Inténtalo nuevamente."}"
+                )
+            }
+        }
+    }
+
+    private fun abrirDashboard() {
+        val intent = Intent(this, DashboardActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        }
+        startActivity(intent)
+        finish()
     }
 
     // =========================================================
@@ -187,7 +362,7 @@ class RegisterActivity : AppCompatActivity() {
     }
 
     // =========================================================
-    // CREAR USER EN FIREBASE DATA CONNECT
+    // CREAR USER EN FIREBASE DATA CONNECT (EMAIL/PASSWORD)
     // =========================================================
     private fun crearUsuarioEnDataConnect(
         usuario: FirebaseUser,
@@ -210,9 +385,7 @@ class RegisterActivity : AppCompatActivity() {
                     notificacionesActivas = true
                 )
 
-                // =================================================
-                // CORREO DE VERIFICACIÓN
-                // =================================================
+                // Correo de verificación
                 usuario.sendEmailVerification()
                     .addOnCompleteListener { verificationTask ->
                         habilitarRegistro(boton)

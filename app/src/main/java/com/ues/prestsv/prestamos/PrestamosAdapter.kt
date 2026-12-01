@@ -20,6 +20,7 @@ class PrestamosAdapter(
 
     inner class PrestamoViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val tvNombre: TextView = view.findViewById(R.id.tvItemClienteNombre)
+        val tvDui: TextView = view.findViewById(R.id.tvItemDui)
         val tvMonto: TextView = view.findViewById(R.id.tvItemMonto)
         val tvCuotas: TextView = view.findViewById(R.id.tvItemCuotasInfo)
         val tvBadge: TextView = view.findViewById(R.id.tvItemEstadoBadge)
@@ -28,6 +29,7 @@ class PrestamosAdapter(
         fun bind(grupo: ClientePrestamosGrupo) {
             val ctx = itemView.context
             tvNombre.text = grupo.clienteNombre
+            tvDui.text = "DUI: ${grupo.clienteDui}"
             tvMonto.text = formatoMoneda.format(grupo.montoTotalAcumulado)
 
             // Si tiene más de 1 préstamo lo indica claramente

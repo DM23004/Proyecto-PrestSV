@@ -20,7 +20,9 @@ import com.ues.prestsv.R
 import com.ues.prestsv.dataconnect.PrestsvConnector
 import com.ues.prestsv.dataconnect.execute
 import com.ues.prestsv.dataconnect.instance
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ClientesFragment : Fragment() {
 
@@ -51,6 +53,7 @@ class ClientesFragment : Fragment() {
     private val estadosCiclo = listOf("Todos", "Al día", "En mora", "Inactivo")
     private var indiceFiltroActual = 0
     private var paginaActual = 1
+    private var yaCargoInicialmente = false
 
     companion object {
         private const val CLIENTES_POR_PAGINA = 10
@@ -75,7 +78,7 @@ class ClientesFragment : Fragment() {
         configurarPaginacion()
         configurarBotones()
         escucharResultadosDialogos()
-        cargarClientes()
+        cargarClientes(silencioso = false)
     }
 
     private fun escucharResultadosDialogos() {
@@ -84,7 +87,7 @@ class ClientesFragment : Fragment() {
             viewLifecycleOwner
         ) { _, bundle ->
             if (bundle.getBoolean(CrearClienteDialogFragment.RESULT_KEY_EXITO, false)) {
-                cargarClientes()
+                cargarClientes(silencioso = true)
                 mostrarNotificacionEstilizada("Cliente registrado exitosamente")
             }
         }
@@ -94,7 +97,7 @@ class ClientesFragment : Fragment() {
             viewLifecycleOwner
         ) { _, bundle ->
             if (bundle.getBoolean(EditarClienteDialogFragment.RESULT_KEY_ACTUALIZADO, false)) {
-                cargarClientes()
+                cargarClientes(silencioso = true)
                 val mensaje = bundle.getString("MENSAJE_CONFIRMACION", "Cliente actualizado exitosamente")
                 mostrarNotificacionEstilizada(mensaje)
             }
@@ -103,10 +106,11 @@ class ClientesFragment : Fragment() {
 
     private fun mostrarNotificacionEstilizada(mensaje: String) {
         val vistaRaiz = view ?: return
+        val ctx = context ?: return
         Snackbar.make(vistaRaiz, mensaje, Snackbar.LENGTH_LONG)
             .setAnchorView(fabAgregar)
-            .setBackgroundTint(ContextCompat.getColor(requireContext(), R.color.primary))
-            .setTextColor(ContextCompat.getColor(requireContext(), R.color.on_primary_text))
+            .setBackgroundTint(ContextCompat.getColor(ctx, R.color.primary))
+            .setTextColor(ContextCompat.getColor(ctx, R.color.on_primary_text))
             .show()
     }
 
@@ -139,7 +143,6 @@ class ClientesFragment : Fragment() {
             aplicarFiltros()
         }
 
-        // Filtro por ciclo directo al tocar (sin abrir menús)
         btnFiltroEstado.setOnClickListener {
             indiceFiltroActual = (indiceFiltroActual + 1) % estadosCiclo.size
             tvFiltroEstado.text = "${estadosCiclo[indiceFiltroActual]} ⇅"
@@ -149,6 +152,8 @@ class ClientesFragment : Fragment() {
     }
 
     private fun aplicarFiltros() {
+        if (!isAdded || context == null) return
+
         val busqueda = etBuscarCliente.text?.toString()?.trim()?.lowercase().orEmpty()
         val filtroSeleccionado = estadosCiclo[indiceFiltroActual]
 
@@ -165,7 +170,7 @@ class ClientesFragment : Fragment() {
                 "Al día" -> !esInactivo && (estadoCliente.contains("día") || estadoCliente.contains("dia") || estadoCliente == "activo")
                 "En mora" -> !esInactivo && estadoCliente.contains("mora")
                 "Inactivo" -> esInactivo
-                else -> !esInactivo // En "Todos" oculta los inactivos
+                else -> true // "Todos": incluye todos los registros (activos, en mora e inactivos)
             }
 
             coincideTexto && coincideEstado
@@ -211,7 +216,7 @@ class ClientesFragment : Fragment() {
         }
     }
 
-    private fun cargarClientes() {
+    private fun cargarClientes(silencioso: Boolean = false) {
         val ctx = context ?: return
         val offlineDb = com.ues.prestsv.sync.OfflineSyncDatabase.getInstance(ctx)
         val cuentaLocal = com.ues.prestsv.sync.SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
@@ -222,91 +227,101 @@ class ClientesFragment : Fragment() {
             return
         }
 
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            // 1. CARGA INMEDIATA DESDE LA CACHÉ LOCAL (0 ms)
+            val combinadosLocales = (offlineDb.obtenerClientesPendientes() + offlineDb.obtenerSnapshotClientes())
+                .distinctBy { it.dui }
+
+            val listaLocal = combinadosLocales.map { c ->
+                Cliente(
+                    id = c.localId,
+                    nombreCompleto = c.nombreCompleto,
+                    dui = c.dui,
+                    telefono = c.telefono,
+                    direccion = c.direccion,
+                    estadoGeneral = c.estadoGeneral
+                )
+            }
+
+            if (!yaCargoInicialmente && listaLocal.isNotEmpty()) {
+                todosLosClientes = listaLocal
+                yaCargoInicialmente = true
+                withContext(Dispatchers.Main) {
+                    if (isAdded && context != null) aplicarFiltros()
+                }
+            }
+
+            // 2. ACTUALIZACIÓN SILENCIOSA DE RED (EN SEGUNDO PLANO)
             try {
                 if (com.ues.prestsv.sync.SessionAndOfflineAuthManager.hayInternet(ctx) && usuario != null) {
                     val userResponse = connector.getUserByUid.execute(uid = usuario.uid)
-                    val userData = userResponse.data?.users?.firstOrNull() ?: return@launch
+                    val userData = userResponse.data?.users?.firstOrNull()
 
-                    val clientesResponse = connector.getClientesByAdmin.execute(adminId = userData.id)
-                    val remotos = clientesResponse.data?.clientes ?: emptyList()
+                    if (userData != null) {
+                        val clientesResponse = connector.getClientesByAdmin.execute(adminId = userData.id)
+                        val remotos = clientesResponse.data?.clientes ?: emptyList()
 
-                    // Guardar snapshot para consulta offline
-                    offlineDb.guardarSnapshotClientes(
-                        remotos.map { c ->
-                            com.ues.prestsv.sync.PendingClienteLocal(
-                                localId = c.id.toString(),
-                                adminId = userData.id.toString(),
-                                nombreCompleto = c.nombreCompleto,
-                                dui = c.dui,
-                                telefono = c.telefono,
-                                direccion = c.direccion,
-                                estadoGeneral = c.estadoGeneral
+                        // Guardar snapshot local
+                        offlineDb.guardarSnapshotClientes(
+                            remotos.map { c ->
+                                com.ues.prestsv.sync.PendingClienteLocal(
+                                    localId = c.id.toString(),
+                                    adminId = userData.id.toString(),
+                                    nombreCompleto = c.nombreCompleto,
+                                    dui = c.dui,
+                                    telefono = c.telefono,
+                                    direccion = c.direccion,
+                                    estadoGeneral = c.estadoGeneral
+                                )
+                            }
+                        )
+
+                        val listaNube = remotos.map { clienteData ->
+                            Cliente(
+                                id = clienteData.id.toString(),
+                                nombreCompleto = clienteData.nombreCompleto,
+                                dui = clienteData.dui,
+                                telefono = clienteData.telefono,
+                                direccion = clienteData.direccion,
+                                estadoGeneral = clienteData.estadoGeneral
                             )
                         }
-                    )
 
-                    val listaNube = remotos.map { clienteData ->
-                        Cliente(
-                            id = clienteData.id.toString(),
-                            nombreCompleto = clienteData.nombreCompleto,
-                            dui = clienteData.dui,
-                            telefono = clienteData.telefono,
-                            direccion = clienteData.direccion,
-                            estadoGeneral = clienteData.estadoGeneral
-                        )
-                    }
+                        val listaPendientes = offlineDb.obtenerClientesPendientes().map { p ->
+                            Cliente(
+                                id = p.localId,
+                                nombreCompleto = p.nombreCompleto,
+                                dui = p.dui,
+                                telefono = p.telefono,
+                                direccion = p.direccion,
+                                estadoGeneral = p.estadoGeneral
+                            )
+                        }
 
-                    val listaPendientes = offlineDb.obtenerClientesPendientes().map { p ->
-                        Cliente(
-                            id = p.localId,
-                            nombreCompleto = p.nombreCompleto,
-                            dui = p.dui,
-                            telefono = p.telefono,
-                            direccion = p.direccion,
-                            estadoGeneral = p.estadoGeneral
-                        )
-                    }
+                        todosLosClientes = (listaPendientes + listaNube).distinctBy { it.dui }
+                        yaCargoInicialmente = true
 
-                    todosLosClientes = (listaPendientes + listaNube).distinctBy { it.dui }
-                } else {
-                    // MODO OFFLINE
-                    val combinados = (offlineDb.obtenerClientesPendientes() + offlineDb.obtenerSnapshotClientes())
-                        .distinctBy { it.dui }
-                    todosLosClientes = combinados.map { c ->
-                        Cliente(
-                            id = c.localId,
-                            nombreCompleto = c.nombreCompleto,
-                            dui = c.dui,
-                            telefono = c.telefono,
-                            direccion = c.direccion,
-                            estadoGeneral = c.estadoGeneral
-                        )
+                        withContext(Dispatchers.Main) {
+                            if (isAdded && context != null) aplicarFiltros()
+                        }
+                        return@launch
                     }
                 }
+            } catch (_: Exception) {}
 
-                aplicarFiltros()
+            // Fallback local si la llamada remota falla o no hay internet
+            todosLosClientes = listaLocal
+            yaCargoInicialmente = true
 
-            } catch (e: Exception) {
-                // Fallback a datos locales si cae la red a mitad de consulta
-                val combinados = (offlineDb.obtenerClientesPendientes() + offlineDb.obtenerSnapshotClientes())
-                    .distinctBy { it.dui }
-                todosLosClientes = combinados.map { c ->
-                    Cliente(
-                        id = c.localId,
-                        nombreCompleto = c.nombreCompleto,
-                        dui = c.dui,
-                        telefono = c.telefono,
-                        direccion = c.direccion,
-                        estadoGeneral = c.estadoGeneral
-                    )
-                }
-                aplicarFiltros()
+            withContext(Dispatchers.Main) {
+                if (isAdded && context != null) aplicarFiltros()
             }
         }
     }
 
     private fun mostrarPagina() {
+        if (!isAdded || context == null) return
+
         val inicio = (paginaActual - 1) * CLIENTES_POR_PAGINA
         val fin = minOf(inicio + CLIENTES_POR_PAGINA, clientesFiltrados.size)
 
@@ -362,15 +377,15 @@ class ClientesFragment : Fragment() {
     }
 
     private fun actualizarEstiloBotonPagina(textView: TextView, esActivo: Boolean, habilitado: Boolean) {
-        val context = requireContext()
+        val ctx = context ?: return
         if (esActivo) {
             textView.setBackgroundResource(R.drawable.bg_page_active)
-            textView.setTextColor(ContextCompat.getColor(context, R.color.on_primary_text))
+            textView.setTextColor(ContextCompat.getColor(ctx, R.color.on_primary_text))
             textView.alpha = 1.0f
             textView.isEnabled = true
         } else {
             textView.setBackgroundResource(R.drawable.bg_page_inactive)
-            textView.setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            textView.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
             textView.alpha = if (habilitado) 1.0f else 0.45f
             textView.isEnabled = habilitado
         }
@@ -390,12 +405,13 @@ class ClientesFragment : Fragment() {
     }
 
     private fun mostrarMensaje(mensaje: String) {
+        val ctx = context ?: return
         if (!isAdded) return
-        Toast.makeText(requireContext(), mensaje, Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, mensaje, Toast.LENGTH_LONG).show()
     }
 
     override fun onResume() {
         super.onResume()
-        cargarClientes()
+        cargarClientes(silencioso = true)
     }
 }

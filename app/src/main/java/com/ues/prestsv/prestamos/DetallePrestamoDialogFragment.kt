@@ -21,12 +21,27 @@ import com.google.android.material.button.MaterialButton
 import com.google.firebase.dataconnect.*
 import com.ues.prestsv.R
 import com.ues.prestsv.dataconnect.*
+import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URLEncoder
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
+
+/** Fila del historial: puede venir de la nube o de la cola local (aún sin subir). */
+private data class FilaPago(
+    val tipo: String,
+    val fecha: Date?,
+    val monto: Double,
+    val pendiente: Boolean
+)
 
 class DetallePrestamoDialogFragment : DialogFragment() {
 
@@ -99,7 +114,7 @@ class DetallePrestamoDialogFragment : DialogFragment() {
         tvNombre.text = prestamo.clienteNombre
         tvDui.text = "DUI: ${prestamo.clienteDui}"
         tvSaldo.text = formatoMoneda.format(if (esFinalizado) 0.0 else prestamo.saldoPendiente)
-        tvProgresoCuotas.text = "Cuota ${if (esFinalizado) prestamo.cuotasTotales else prestamo.cuotasPagadas} de${prestamo.cuotasTotales}"
+        tvProgresoCuotas.text = "Cuota ${if (esFinalizado) prestamo.cuotasTotales else prestamo.cuotasPagadas} de ${prestamo.cuotasTotales}"
         tvValorCuota.text = "Cuota: ${formatoMoneda.format(cuotaMensual)}"
 
         val porcentaje = if (esFinalizado) 100 else if (prestamo.cuotasTotales > 0) {
@@ -137,20 +152,69 @@ class DetallePrestamoDialogFragment : DialogFragment() {
         val prestamoUuid = UUID.fromString(prestamo.id)
         val clienteUuid = UUID.fromString(prestamo.clienteId)
 
-        // 2. Cargar Historial de Cuotas Abonadas
-        viewLifecycleOwner.lifecycleScope.launch {
+        // 2. Historial de cuotas: Nube (si hay internet) + Snapshot local + Pagos locales pendientes
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            val offlineDb = OfflineSyncDatabase.getInstance(ctx)
+            val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+            val adminIdStr = cuentaLocal?.adminId?.toString().orEmpty()
+
+            val filas = mutableListOf<FilaPago>()
+
+            // a) Intentar obtener pagos de la nube si hay conexión a internet
+            if (SessionAndOfflineAuthManager.hayInternet(ctx)) {
+                try {
+                    val res = withTimeoutOrNull(8000L) {
+                        connector.getHistorialPagos.ref(prestamoId = prestamoUuid).execute()
+                    }
+                    res?.data?.pagos?.forEach { pago ->
+                        val fecha = try { pago.fechaPago.toDate() } catch (_: Exception) { null }
+                        filas.add(FilaPago(pago.tipoPago, fecha, pago.montoPagado, pendiente = false))
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // b) Si no hay internet o no se obtuvieron pagos de la nube, cargar del Snapshot en Room
+            if (filas.isEmpty()) {
+                try {
+                    val snapshotPagos = offlineDb.obtenerSnapshotPagos(adminIdStr)
+                        .filter { it.prestamoId.equals(prestamo.id, ignoreCase = true) }
+                    snapshotPagos.forEach { sp ->
+                        filas.add(FilaPago(sp.tipoPago, sp.fecha, sp.montoPagado, pendiente = false))
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // c) Cargar los pagos guardados localmente pendientes de sincronizar
             try {
-                val res = connector.getHistorialPagos.ref(prestamoId = prestamoUuid).execute()
-                val pagos = res.data.pagos
+                val pendientesLocales = (offlineDb.pagoDao().obtenerPagosPorAdmin(adminIdStr) + offlineDb.obtenerPagosPendientes())
+                    .distinctBy { it.localId }
+                    .filter { it.prestamoId.equals(prestamo.id, ignoreCase = true) }
+
+                pendientesLocales.forEach { pl ->
+                    val yaEnNube = filas.any { r ->
+                        val f = r.fecha
+                        !r.pendiente && f != null &&
+                                abs(r.monto - pl.montoPagado) < 0.01 &&
+                                r.tipo.equals(pl.tipoPago, ignoreCase = true) &&
+                                abs(f.time - pl.fechaPagoMillis) < 2000L
+                    }
+                    if (!yaEnNube) {
+                        filas.add(FilaPago(pl.tipoPago, Date(pl.fechaPagoMillis), pl.montoPagado, pendiente = true))
+                    }
+                }
+            } catch (_: Exception) {}
+
+            withContext(Dispatchers.Main) {
+                if (!isAdded) return@withContext
                 contenedorHistorial.removeAllViews()
 
-                if (pagos.isEmpty()) {
+                if (filas.isEmpty()) {
                     tvSinPagos.visibility = View.VISIBLE
                 } else {
                     tvSinPagos.visibility = View.GONE
                     val sdf = SimpleDateFormat("dd/MM/yyyy hh:mm a", Locale.getDefault())
 
-                    pagos.forEach { pago ->
+                    filas.sortedByDescending { it.fecha?.time ?: 0L }.forEach { pago ->
                         val fila = LinearLayout(ctx).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
@@ -158,13 +222,15 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                         }
 
                         val fechaStr = try {
-                            sdf.format(pago.fechaPago.toDate())
+                            pago.fecha?.let { sdf.format(it) } ?: "Fecha registrada"
                         } catch (_: Exception) {
                             "Fecha registrada"
                         }
 
-                        val esExcedente = pago.tipoPago.contains("Sobrante", ignoreCase = true) ||
-                                pago.tipoPago.contains("Excedente", ignoreCase = true)
+                        val esExcedente = pago.tipo.contains("Sobrante", ignoreCase = true) ||
+                                pago.tipo.contains("Excedente", ignoreCase = true)
+
+                        val etiquetaPendiente = if (pago.pendiente) " · pendiente de subir" else ""
 
                         val tvInfoPago = TextView(ctx).apply {
                             layoutParams = LinearLayout.LayoutParams(
@@ -172,7 +238,7 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                                 ViewGroup.LayoutParams.WRAP_CONTENT,
                                 1f
                             )
-                            text = "${pago.tipoPago}\n$fechaStr"
+                            text = "${pago.tipo}\n$fechaStr$etiquetaPendiente"
                             textSize = 12f
                             setTextColor(
                                 ContextCompat.getColor(
@@ -183,7 +249,7 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                         }
 
                         val tvMontoPago = TextView(ctx).apply {
-                            text = "+ ${formatoMoneda.format(pago.montoPagado)}"
+                            text = "+ ${formatoMoneda.format(pago.monto)}"
                             textSize = 13f
                             setTypeface(typeface, Typeface.BOLD)
                             setTextColor(ContextCompat.getColor(ctx, R.color.success_text))
@@ -194,8 +260,6 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                         contenedorHistorial.addView(fila)
                     }
                 }
-            } catch (_: Exception) {
-                tvSinPagos.text = "No se pudo cargar el historial de cuotas."
             }
         }
 

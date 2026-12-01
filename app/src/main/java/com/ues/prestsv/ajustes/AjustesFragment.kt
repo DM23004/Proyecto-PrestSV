@@ -15,6 +15,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CompoundButton
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
@@ -35,6 +36,7 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.ues.prestsv.R
 import com.ues.prestsv.auth.LoginActivity
+import com.ues.prestsv.dashboard.DashboardActivity
 import com.ues.prestsv.notifications.CobroNotificationWorker
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.flow.collectLatest
@@ -105,7 +107,7 @@ class AjustesFragment : Fragment() {
         observeViewModel()
         viewModel.cargarPerfil()
 
-        // Sincronización en tiempo real del indicador inferior basado en la cola de Room y la red
+        // Sincronización en tiempo real del indicador inferior y estado del botón de contraseña
         viewLifecycleOwner.lifecycleScope.launch {
             com.ues.prestsv.sync.OfflineSyncDatabase.pendientesCountFlow.collectLatest { pendientes ->
                 actualizarEstadoSincronizacionUI(pendientes)
@@ -116,24 +118,30 @@ class AjustesFragment : Fragment() {
     private fun actualizarEstadoSincronizacionUI(pendientes: Int) {
         val viewRoot = view ?: return
         val tvSync = viewRoot.findViewById<TextView>(R.id.tvEstadoSincronizacionFooter) ?: return
-        val hayNet = SessionAndOfflineAuthManager.hayInternet(requireContext())
+        val tvSubtextoPassword = viewRoot.findViewById<TextView>(R.id.tvSubtextoPassword)
+        val ctx = context ?: return
+        val hayNet = SessionAndOfflineAuthManager.hayInternet(ctx)
+
+        // Deshabilitar botón y mostrar advertencia "Requiere internet"
+        btnCambiarPassword.isEnabled = hayNet
+        btnCambiarPassword.alpha = if (hayNet) 1.0f else 0.45f
+        tvSubtextoPassword?.visibility = if (hayNet) View.GONE else View.VISIBLE
 
         when {
             !hayNet -> {
                 tvSync.text = "● Modo Offline (Sin conexión)"
-                tvSync.setTextColor(ContextCompat.getColor(requireContext(), R.color.error_text))
+                tvSync.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
             }
             pendientes > 0 -> {
                 tvSync.text = "↻ Sincronizando $pendientes registro(s)..."
-                tvSync.setTextColor(ContextCompat.getColor(requireContext(), R.color.badge_role_text))
+                tvSync.setTextColor(ContextCompat.getColor(ctx, R.color.badge_role_text))
             }
             else -> {
                 tvSync.text = "● Sincronizado Cloud API REST - En Línea"
-                tvSync.setTextColor(ContextCompat.getColor(requireContext(), R.color.success_text))
+                tvSync.setTextColor(ContextCompat.getColor(ctx, R.color.success_text))
             }
         }
     }
-
 
     override fun onResume() {
         super.onResume()
@@ -178,9 +186,125 @@ class AjustesFragment : Fragment() {
         imgFotoPerfil.setOnClickListener { elegirFoto() }
         view?.findViewById<View>(R.id.btnCambiarFoto)?.setOnClickListener { elegirFoto() }
         btnEditarNombre.setOnClickListener { mostrarDialogoNombre() }
-        btnCambiarPassword.setOnClickListener { mostrarDialogoPassword() }
-        btnCambiarCuenta.setOnClickListener { cerrarSesionYRedirigir() }
+
+        btnCambiarPassword.setOnClickListener {
+            if (!SessionAndOfflineAuthManager.hayInternet(requireContext())) {
+                toast("El cambio o asignación de contraseña requiere conexión a internet.")
+                return@setOnClickListener
+            }
+
+            val currentUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+            val tienePasswordRegistrada = currentUser?.providerData?.any {
+                it.providerId == com.google.firebase.auth.EmailAuthProvider.PROVIDER_ID
+            } == true
+
+            if (!tienePasswordRegistrada && currentUser != null) {
+                // La cuenta es de Google y aún no tiene contraseña -> Mostrar diálogo para CREAR contraseña
+                mostrarDialogoCrearPasswordGoogle()
+            } else {
+                // La cuenta ya tiene contraseña -> Diálogo normal de CAMBIAR contraseña
+                mostrarDialogoPassword()
+            }
+        }
+
+        btnCambiarCuenta.setOnClickListener { mostrarDialogoCambiarCuenta() }
         btnCerrarSesion.setOnClickListener { cerrarSesionYRedirigir() }
+    }
+
+    private fun mostrarDialogoCambiarCuenta() {
+        val ctx = requireContext()
+        val cuentasGuardadas = SessionAndOfflineAuthManager.obtenerListaCuentasGuardadas(ctx)
+        val cuentaActiva = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val hayNet = SessionAndOfflineAuthManager.hayInternet(ctx)
+        val limiteAlcanzado = cuentasGuardadas.size >= 3
+
+        val bottomSheetDialog = com.google.android.material.bottomsheet.BottomSheetDialog(ctx)
+        val viewDialog = layoutInflater.inflate(R.layout.dialog_cambiar_cuenta, null)
+        bottomSheetDialog.setContentView(viewDialog)
+
+        val tvContador = viewDialog.findViewById<TextView>(R.id.tvContadorCuentasDialog)
+        val containerCuentas = viewDialog.findViewById<LinearLayout>(R.id.containerCuentas)
+        val btnAgregar = viewDialog.findViewById<View>(R.id.btnAgregarCuentaDialog)
+        val tvTituloAgregar = viewDialog.findViewById<TextView>(R.id.tvTituloAgregarCuenta)
+        val tvSubtextoAgregar = viewDialog.findViewById<TextView>(R.id.tvSubtextoAgregarCuenta)
+        val tvBadgeReqInternet = viewDialog.findViewById<TextView>(R.id.tvBadgeReqInternet)
+
+        tvContador.text = "${cuentasGuardadas.size} / 3"
+
+        // Inflar cada cuenta guardada dinámicamente
+        cuentasGuardadas.forEach { cuenta ->
+            val itemCuentaView = layoutInflater.inflate(R.layout.item_cuenta_guardada, containerCuentas, false)
+            val tvNombre = itemCuentaView.findViewById<TextView>(R.id.tvNombreCuentaItem)
+            val tvEmail = itemCuentaView.findViewById<TextView>(R.id.tvEmailCuentaItem)
+            val badgeActiva = itemCuentaView.findViewById<TextView>(R.id.badgeCuentaActiva)
+            val imgAvatar = itemCuentaView.findViewById<com.google.android.material.imageview.ShapeableImageView>(R.id.imgAvatarCuenta)
+
+            tvNombre.text = cuenta.nombre
+            tvEmail.text = cuenta.email
+
+            val esActiva = cuenta.email.equals(cuentaActiva?.email, ignoreCase = true)
+            if (esActiva) {
+                badgeActiva.visibility = View.VISIBLE
+            }
+
+            // Foto local si existe
+            val fotoPath = SessionAndOfflineAuthManager.obtenerRutaFotoLocal(ctx, cuenta.email)
+            val bitmap = fotoPath?.let { android.graphics.BitmapFactory.decodeFile(it) }
+            if (bitmap != null) {
+                imgAvatar.imageTintList = null
+                imgAvatar.setImageBitmap(bitmap)
+            }
+
+            itemCuentaView.setOnClickListener {
+                bottomSheetDialog.dismiss()
+                if (esActiva) {
+                    toast("Ya estás usando esta cuenta")
+                    return@setOnClickListener
+                }
+                viewModel.cambiarCuentaActiva(cuenta) {
+                    toast("Cuenta cambiada a ${cuenta.nombre}")
+                    val intent = Intent(ctx, com.ues.prestsv.dashboard.DashboardActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                    }
+                    startActivity(intent)
+                }
+            }
+
+            containerCuentas.addView(itemCuentaView)
+        }
+
+        // Configurar estado del botón "Agregar otra cuenta"
+        when {
+            limiteAlcanzado -> {
+                tvTituloAgregar.text = "Límite máximo alcanzado"
+                tvSubtextoAgregar.text = "No puedes registrar más de 3 cuentas en este dispositivo"
+                btnAgregar.alpha = 0.5f
+                tvBadgeReqInternet.visibility = View.GONE
+            }
+            !hayNet -> {
+                tvBadgeReqInternet.visibility = View.VISIBLE
+                btnAgregar.alpha = 0.7f
+            }
+            else -> {
+                tvBadgeReqInternet.visibility = View.GONE
+                btnAgregar.alpha = 1.0f
+            }
+        }
+
+        btnAgregar.setOnClickListener {
+            if (limiteAlcanzado) {
+                toast("Has alcanzado el límite máximo de 3 cuentas.")
+                return@setOnClickListener
+            }
+            if (!hayNet) {
+                toast("Para agregar una nueva cuenta debes conectarte a internet.")
+                return@setOnClickListener
+            }
+            bottomSheetDialog.dismiss()
+            cerrarSesionYRedirigir()
+        }
+
+        bottomSheetDialog.show()
     }
 
     private fun mostrarDialogoSeleccionTema() {
@@ -275,10 +399,16 @@ class AjustesFragment : Fragment() {
             btn.setOnClickListener {
                 til.error = null
                 btn.isEnabled = false
-                viewModel.cambiarNombre(et.text?.toString().orEmpty()) { error ->
+                val nuevoNombreText = et.text?.toString().orEmpty()
+                viewModel.cambiarNombre(nuevoNombreText) { error ->
                     if (error == null) {
                         dialog.dismiss()
-                        toast("Nombre actualizado")
+                        val msg = if (SessionAndOfflineAuthManager.hayInternet(requireContext())) {
+                            "Nombre actualizado"
+                        } else {
+                            "Nombre actualizado en tu dispositivo"
+                        }
+                        toast(msg)
                     } else {
                         til.error = error
                         btn.isEnabled = true
@@ -315,6 +445,49 @@ class AjustesFragment : Fragment() {
                     if (error == null) {
                         dialog.dismiss()
                         toast("Contraseña actualizada")
+                    } else {
+                        tvError.text = error
+                        tvError.visibility = View.VISIBLE
+                        btn.isEnabled = true
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun mostrarDialogoCrearPasswordGoogle() {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_cambiar_password, null)
+        val tilActual = dialogView.findViewById<View>(R.id.etPasswordActual)?.parent?.parent as? TextInputLayout
+        val etActual = dialogView.findViewById<TextInputEditText>(R.id.etPasswordActual)
+        val etNueva = dialogView.findViewById<TextInputEditText>(R.id.etPasswordNueva)
+        val etConfirmar = dialogView.findViewById<TextInputEditText>(R.id.etPasswordConfirmar)
+        val tvError = dialogView.findViewById<TextView>(R.id.tvErrorPassword)
+
+        // Ocultar el campo de "Contraseña Actual" ya que al ser cuenta Google no posee una previa
+        tilActual?.visibility = View.GONE
+        etActual?.setText("GoogleAuthNoPasswordReq")
+
+        val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.Theme_PrestSV_Dialog)
+            .setTitle("Crear contraseña de acceso offline")
+            .setMessage("Asigna una contraseña a tu cuenta de Google para poder iniciar sesión cuando no tengas internet.")
+            .setView(dialogView)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Crear Contraseña", null)
+            .create()
+
+        dialog.setOnShowListener {
+            val btn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+            btn.setOnClickListener {
+                tvError.visibility = View.GONE
+                btn.isEnabled = false
+                viewModel.establecerPasswordCuentaGoogle(
+                    etNueva.text?.toString().orEmpty(),
+                    etConfirmar.text?.toString().orEmpty()
+                ) { error ->
+                    if (error == null) {
+                        dialog.dismiss()
+                        toast("¡Contraseña creada! Ahora puedes usarla para entrar en Modo Offline.")
                     } else {
                         tvError.text = error
                         tvError.visibility = View.VISIBLE

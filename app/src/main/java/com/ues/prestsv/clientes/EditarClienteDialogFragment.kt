@@ -18,10 +18,18 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
-import com.google.firebase.dataconnect.*
+import com.google.firebase.dataconnect.OptionalVariable
 import com.hbb20.CountryCodePicker
 import com.ues.prestsv.R
-import com.ues.prestsv.dataconnect.*
+import com.ues.prestsv.dataconnect.PrestsvConnector
+import com.ues.prestsv.dataconnect.UpdateClienteMutation
+import com.ues.prestsv.dataconnect.execute
+import com.ues.prestsv.dataconnect.instance
+import com.ues.prestsv.dataconnect.ref
+import com.ues.prestsv.sync.CloudSyncWorker
+import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PendingClienteLocal
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -109,7 +117,6 @@ class EditarClienteDialogFragment : DialogFragment() {
         btnGuardar = view.findViewById(R.id.btnGuardarCambios)
         btnInactivar = view.findViewById(R.id.btnEliminarCliente)
 
-        // Configurar idioma español y colores de Modo Claro / Oscuro para el selector de país
         val textColor = ContextCompat.getColor(requireContext(), R.color.text_primary)
         val surfaceColor = ContextCompat.getColor(requireContext(), R.color.surface)
         ccp.changeDefaultLanguage(CountryCodePicker.Language.SPANISH)
@@ -154,14 +161,30 @@ class EditarClienteDialogFragment : DialogFragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val uuid = UUID.fromString(clienteId)
-                val response = connector.getPrestamosByCliente.ref(clienteId = uuid).execute()
-                val prestamos = response.data.prestamos
+                val ctx = context ?: return@launch
+                val offlineDb = OfflineSyncDatabase.getInstance(ctx)
+                val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+                val adminIdStr = cuentaLocal?.adminId?.toString()
 
-                tienePrestamoActivo = prestamos.any { p ->
+                val prestamosLocales = (offlineDb.obtenerSnapshotPrestamos(adminIdStr) + offlineDb.obtenerPrestamosPendientes(adminIdStr))
+                    .filter { it.clienteId == clienteId || it.clienteDui.replace("-", "").trim() == duiOriginal.replace("-", "").trim() }
+
+                var tieneActivos = prestamosLocales.any { p ->
                     p.estado.uppercase() != "FINALIZADO" && p.saldoPendiente > 0.0
                 }
 
+                if (!tieneActivos && SessionAndOfflineAuthManager.hayInternet(ctx)) {
+                    try {
+                        val uuid = UUID.fromString(clienteId)
+                        val response = connector.getPrestamosByCliente.ref(clienteId = uuid).execute()
+                        val prestamos = response.data.prestamos
+                        tieneActivos = prestamos.any { p ->
+                            p.estado.uppercase() != "FINALIZADO" && p.saldoPendiente > 0.0
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                tienePrestamoActivo = tieneActivos
                 configurarDropdownEstado()
             } catch (_: Exception) {
                 configurarDropdownEstado()
@@ -212,16 +235,38 @@ class EditarClienteDialogFragment : DialogFragment() {
     }
 
     private fun configurarBotones() {
-        btnGuardar.setOnClickListener { guardarCambios() }
+        btnGuardar.setOnClickListener { procesarGuardado(nuevoEstado = null) }
         btnInactivar.setOnClickListener { confirmarInactivacion() }
     }
 
-    private fun guardarCambios() {
+    private fun confirmarInactivacion() {
+        if (tienePrestamoActivo) {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Acción no permitida")
+                .setMessage("No se puede inactivar un cliente que posee un préstamo activo o en mora.")
+                .setPositiveButton("Entendido", null)
+                .show()
+            return
+        }
+
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.confirmar_inactivacion_titulo)
+            .setMessage(R.string.confirmar_inactivacion_mensaje)
+            .setPositiveButton(R.string.inactivar_cliente) { dialog, _ ->
+                dialog.dismiss()
+                procesarGuardado(nuevoEstado = "Inactivo")
+            }
+            .setNegativeButton(R.string.cancelar, null)
+            .show()
+    }
+
+    private fun procesarGuardado(nuevoEstado: String?) {
+        val ctx = requireContext()
         val nombre = etNombreCompleto.text?.toString()?.trim().orEmpty()
         val dui = etDui.text?.toString()?.trim().orEmpty()
         val telefonoInput = etTelefono.text?.toString()?.trim().orEmpty()
         val direccion = etDireccion.text?.toString()?.trim().orEmpty()
-        val estado = actvEstado.text?.toString()?.trim().orEmpty()
+        val estado = nuevoEstado ?: actvEstado.text?.toString()?.trim().orEmpty()
 
         if (nombre.isEmpty()) {
             etNombreCompleto.error = "El nombre es obligatorio"
@@ -239,102 +284,63 @@ class EditarClienteDialogFragment : DialogFragment() {
         }
 
         if (tienePrestamoActivo && estado.equals("Inactivo", ignoreCase = true)) {
-            Toast.makeText(requireContext(), "No se puede inactivar un cliente con préstamos vigentes", Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, "No se puede inactivar un cliente con préstamos vigentes", Toast.LENGTH_LONG).show()
             return
         }
 
         val telefonoCompleto = ccp.fullNumberWithPlus
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val adminIdStr = cuentaLocal?.adminId?.toString().orEmpty()
+
         btnGuardar.isEnabled = false
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val variables = UpdateClienteMutation.Variables(
-                    id = UUID.fromString(clienteId),
-                    nombreCompleto = nombre,
-                    dui = dui,
-                    telefono = telefonoCompleto,
-                    direccion = OptionalVariable.Value(direccion),
-                    estadoGeneral = estado
-                )
-
-                connector.updateCliente.ref(variables).execute()
-
-                setFragmentResult(
-                    REQUEST_KEY,
-                    bundleOf(
-                        RESULT_KEY_ACTUALIZADO to true,
-                        "MENSAJE_CONFIRMACION" to getString(R.string.cliente_actualizado_exito)
-                    )
-                )
-                dismiss()
-
-            } catch (e: Exception) {
-                e.printStackTrace()
-                Toast.makeText(requireContext(), "Error al actualizar el cliente", Toast.LENGTH_SHORT).show()
-                btnGuardar.isEnabled = true
-            }
-        }
-    }
-
-    private fun confirmarInactivacion() {
-        if (tienePrestamoActivo) {
-            MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Acción no permitida")
-                .setMessage("No se puede inactivar un cliente que posee un préstamo activo o en mora. Debe saldar sus créditos vigentes primero.")
-                .setPositiveButton("Entendido", null)
-                .show()
-            return
-        }
-
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.confirmar_inactivacion_titulo)
-            .setMessage(R.string.confirmar_inactivacion_mensaje)
-            .setPositiveButton(R.string.inactivar_cliente) { dialog, _ ->
-                dialog.dismiss()
-                inactivarCliente()
-            }
-            .setNegativeButton(R.string.cancelar, null)
-            .show()
-    }
-
-    private fun inactivarCliente() {
-        if (tienePrestamoActivo) return
-
-        val nombre = etNombreCompleto.text?.toString()?.trim().orEmpty()
-        val dui = etDui.text?.toString()?.trim().orEmpty()
-        val direccion = etDireccion.text?.toString()?.trim().orEmpty()
-        val telefonoCompleto = if (ccp.isValidFullNumber) ccp.fullNumberWithPlus else arguments?.getString(ARG_TELEFONO, "").orEmpty()
-
         btnInactivar.isEnabled = false
 
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val variables = UpdateClienteMutation.Variables(
-                    id = UUID.fromString(clienteId),
-                    nombreCompleto = nombre,
-                    dui = dui,
-                    telefono = telefonoCompleto,
-                    direccion = OptionalVariable.Value(direccion),
-                    estadoGeneral = "Inactivo"
-                )
+        // Guardar cambios localmente en la cola de sincronización
+        val offlineDb = OfflineSyncDatabase.getInstance(ctx)
+        offlineDb.insertarClientePendiente(
+            PendingClienteLocal(
+                localId = clienteId,
+                adminId = adminIdStr,
+                nombreCompleto = nombre,
+                dui = dui,
+                telefono = telefonoCompleto,
+                direccion = direccion.ifEmpty { null },
+                estadoGeneral = estado
+            )
+        )
 
-                connector.updateCliente.ref(variables).execute()
-
-                setFragmentResult(
-                    REQUEST_KEY,
-                    bundleOf(
-                        RESULT_KEY_ACTUALIZADO to true,
-                        "MENSAJE_CONFIRMACION" to getString(R.string.cliente_inactivado_exito)
+        // Intento de envío en línea
+        if (SessionAndOfflineAuthManager.hayInternet(ctx)) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val variables = UpdateClienteMutation.Variables(
+                        id = UUID.fromString(clienteId),
+                        nombreCompleto = nombre,
+                        dui = dui,
+                        telefono = telefonoCompleto,
+                        direccion = OptionalVariable.Value(direccion.ifEmpty { null }),
+                        estadoGeneral = estado
                     )
-                )
-                dismiss()
-
-            } catch (e: Exception) {
-                e.printStackTrace()
-                Toast.makeText(requireContext(), "No se pudo inactivar el cliente", Toast.LENGTH_SHORT).show()
-                btnInactivar.isEnabled = true
+                    connector.updateCliente.ref(variables).execute()
+                    offlineDb.eliminarClienteSincronizado(clienteId)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    CloudSyncWorker.encolarSincronizacionInmediata(ctx)
+                }
             }
+        } else {
+            CloudSyncWorker.encolarSincronizacionInmediata(ctx)
         }
+
+        val mensaje = if (nuevoEstado == "Inactivo") "Cliente inactivado correctamente" else "Cliente actualizado correctamente"
+        setFragmentResult(
+            REQUEST_KEY,
+            bundleOf(
+                RESULT_KEY_ACTUALIZADO to true,
+                "MENSAJE_CONFIRMACION" to mensaje
+            )
+        )
+        dismiss()
     }
 
     private fun obtenerIniciales(nombre: String): String {

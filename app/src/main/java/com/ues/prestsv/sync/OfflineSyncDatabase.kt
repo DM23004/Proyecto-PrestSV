@@ -12,11 +12,13 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.ues.prestsv.pagos.PagoHistorialItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Date
 
 // ============================================================================
 // 1. ENTIDADES ROOM (@Entity) - DATOS MAESTROS Y TRANSACCIONALES LOCALES
@@ -81,7 +83,7 @@ data class PendingPagoLocal(
 )
 
 // ============================================================================
-// 2. INTERFACES DEL MODELO DAO (@Dao de Room)
+// 2. INTERFACES DAO
 // ============================================================================
 
 @Dao
@@ -91,6 +93,9 @@ interface UsuarioLocalDao {
 
     @Query("SELECT * FROM usuarios_locales WHERE email = :email LIMIT 1")
     fun obtenerPorEmail(email: String): UsuarioLocalEntity?
+
+    @Query("SELECT * FROM usuarios_locales")
+    fun obtenerTodos(): List<UsuarioLocalEntity>
 
     @Delete
     fun eliminarUsuario(usuario: UsuarioLocalEntity)
@@ -133,7 +138,7 @@ interface PagoLocalDao {
 }
 
 // ============================================================================
-// 3. MOTOR DE BASE DE DATOS LOCAL CON AISLAMIENTO POR CUENTA (ADMIN_ID)
+// 3. BASE DE DATOS LOCAL
 // ============================================================================
 
 class OfflineSyncDatabase private constructor(private val appContext: Context) :
@@ -248,7 +253,6 @@ class OfflineSyncDatabase private constructor(private val appContext: Context) :
         _pendientesCountFlow.value = contarTotalPendientes()
     }
 
-    // --- Implementación UsuarioLocalDao ---
     override fun guardarUsuario(usuario: UsuarioLocalEntity) {
         val cv = ContentValues().apply {
             put("email", usuario.email.trim().lowercase())
@@ -281,11 +285,29 @@ class OfflineSyncDatabase private constructor(private val appContext: Context) :
         return null
     }
 
+    override fun obtenerTodos(): List<UsuarioLocalEntity> {
+        val lista = mutableListOf<UsuarioLocalEntity>()
+        readableDatabase.rawQuery("SELECT * FROM usuarios_locales", null).use { c ->
+            while (c.moveToNext()) {
+                lista.add(
+                    UsuarioLocalEntity(
+                        email = c.getString(c.getColumnIndexOrThrow("email")),
+                        uid = c.getString(c.getColumnIndexOrThrow("uid")),
+                        adminId = c.getString(c.getColumnIndexOrThrow("adminId")),
+                        passwordHash = c.getString(c.getColumnIndexOrThrow("passwordHash")),
+                        nombre = c.getString(c.getColumnIndexOrThrow("nombre")),
+                        rol = c.getString(c.getColumnIndexOrThrow("rol"))
+                    )
+                )
+            }
+        }
+        return lista
+    }
+
     override fun eliminarUsuario(usuario: UsuarioLocalEntity) {
         writableDatabase.delete("usuarios_locales", "email = ?", arrayOf(usuario.email.trim().lowercase()))
     }
 
-    // --- Implementación ClienteLocalDao ---
     override fun insertarClientePendiente(cliente: PendingClienteLocal) {
         val cv = ContentValues().apply {
             put("localId", cliente.localId)
@@ -341,7 +363,6 @@ class OfflineSyncDatabase private constructor(private val appContext: Context) :
         writableDatabase.update("pending_pagos", cvPago, "clienteId = ?", arrayOf(oldLocalClienteId))
     }
 
-    // --- Implementación PrestamoLocalDao ---
     override fun insertarPrestamoPendiente(prestamo: PendingPrestamoLocal) {
         val cv = ContentValues().apply {
             put("localId", prestamo.localId)
@@ -407,7 +428,6 @@ class OfflineSyncDatabase private constructor(private val appContext: Context) :
         actualizarContadorFlow()
     }
 
-    // --- Implementación PagoLocalDao ---
     override fun insertarPagoPendiente(pago: PendingPagoLocal) {
         val cv = ContentValues().apply {
             put("localId", pago.localId)
@@ -583,5 +603,56 @@ class OfflineSyncDatabase private constructor(private val appContext: Context) :
             }
         } catch (_: Exception) {}
         return lista
+    }
+
+    fun guardarSnapshotPagos(adminId: String, pagos: List<PagoHistorialItem>) {
+        val arr = JSONArray()
+        pagos.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("prestamoId", p.prestamoId)
+                    put("tituloPrestamo", p.tituloPrestamo)
+                    put("clienteNombre", p.clienteNombre)
+                    put("clienteDui", p.clienteDui)
+                    put("montoPagado", p.montoPagado)
+                    put("moraPagada", p.moraPagada)
+                    put("tipoPago", p.tipoPago)
+                    put("fechaMillis", p.fecha.time)
+                }
+            )
+        }
+        cachePrefs.edit().putString("snapshot_pagos_$adminId", arr.toString()).apply()
+    }
+
+    fun obtenerSnapshotPagos(adminIdFiltro: String? = adminActivoStr()): List<PagoHistorialItem> {
+        val adminId = adminIdFiltro ?: return emptyList()
+        val raw = cachePrefs.getString("snapshot_pagos_$adminId", null) ?: return emptyList()
+        val lista = mutableListOf<PagoHistorialItem>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                lista.add(
+                    PagoHistorialItem(
+                        id = o.getString("id"),
+                        prestamoId = o.getString("prestamoId"),
+                        tituloPrestamo = o.getString("tituloPrestamo"),
+                        clienteNombre = o.getString("clienteNombre"),
+                        clienteDui = o.getString("clienteDui"),
+                        montoPagado = o.getDouble("montoPagado"),
+                        moraPagada = o.getDouble("moraPagada"),
+                        tipoPago = o.getString("tipoPago"),
+                        fecha = Date(o.getLong("fechaMillis"))
+                    )
+                )
+            }
+        } catch (_: Exception) {}
+        return lista
+    }
+
+    fun actualizarPrestamoIdEnPagos(viejo: String, nuevo: String) {
+        val cv = ContentValues().apply { put("prestamoId", nuevo) }
+        writableDatabase.update("pending_pagos", cv, "prestamoId = ?", arrayOf(viejo))
     }
 }

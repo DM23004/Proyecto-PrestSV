@@ -35,6 +35,52 @@ object SessionAndOfflineAuthManager {
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
+    fun obtenerListaCuentasGuardadas(context: Context): List<OfflineAccount> {
+        val db = OfflineSyncDatabase.getInstance(context)
+        val usuarios = db.usuarioDao().obtenerTodos()
+        return usuarios.mapNotNull { u ->
+            try {
+                OfflineAccount(
+                    uid = u.uid,
+                    adminId = UUID.fromString(u.adminId),
+                    email = u.email,
+                    nombre = u.nombre,
+                    rol = u.rol
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    fun obtenerCantidadCuentasGuardadas(context: Context): Int {
+        return obtenerListaCuentasGuardadas(context).size
+    }
+
+    fun cambiarCuentaActiva(context: Context, cuenta: OfflineAccount) {
+        val prefs = context.getSharedPreferences(PREFS_AUTH, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_ACTIVE_UID, cuenta.uid)
+            .putString(KEY_ACTIVE_ADMIN_UUID, cuenta.adminId.toString())
+            .putString(KEY_ACTIVE_EMAIL, cuenta.email)
+            .putString(KEY_ACTIVE_NOMBRE, cuenta.nombre)
+            .putString(KEY_ACTIVE_ROL, cuenta.rol)
+            .putString(KEY_LAST_SAVED_EMAIL, cuenta.email)
+            .apply()
+
+        isSessionActiveInRam = true
+        OfflineSyncDatabase.getInstance(context).actualizarContadorFlow()
+    }
+
+    fun eliminarCuentaGuardada(context: Context, email: String) {
+        val db = OfflineSyncDatabase.getInstance(context)
+        val usuario = db.usuarioDao().obtenerPorEmail(email.trim().lowercase())
+        if (usuario != null) {
+            db.usuarioDao().eliminarUsuario(usuario)
+        }
+        db.actualizarContadorFlow()
+    }
+
     fun guardarCuentaLocal(
         context: Context,
         uid: String,
@@ -95,24 +141,15 @@ object SessionAndOfflineAuthManager {
         if (userLocal.passwordHash == sha256(passwordPlain)) {
             return try {
                 val adminUuid = UUID.fromString(userLocal.adminId)
-                val prefs = context.getSharedPreferences(PREFS_AUTH, Context.MODE_PRIVATE)
-                prefs.edit()
-                    .putString(KEY_ACTIVE_UID, userLocal.uid)
-                    .putString(KEY_ACTIVE_ADMIN_UUID, userLocal.adminId)
-                    .putString(KEY_ACTIVE_EMAIL, userLocal.email)
-                    .putString(KEY_ACTIVE_NOMBRE, userLocal.nombre)
-                    .putString(KEY_ACTIVE_ROL, userLocal.rol)
-                    .apply()
-
-                db.actualizarContadorFlow()
-
-                OfflineAccount(
+                val cuenta = OfflineAccount(
                     uid = userLocal.uid,
                     adminId = adminUuid,
                     email = userLocal.email,
                     nombre = userLocal.nombre,
                     rol = userLocal.rol
                 )
+                cambiarCuentaActiva(context, cuenta)
+                cuenta
             } catch (_: Exception) {
                 null
             }

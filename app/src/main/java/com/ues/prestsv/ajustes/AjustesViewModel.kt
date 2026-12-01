@@ -1,6 +1,7 @@
 package com.ues.prestsv.ajustes
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -57,9 +58,14 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
         val currentUser = auth.currentUser
         val ctx = getApplication<Application>()
         val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val prefs = ctx.getSharedPreferences("prestsv_prefs", Context.MODE_PRIVATE)
 
         val emailActivo = currentUser?.email ?: cuentaLocal?.email ?: "admin@prestsv.com"
-        val nombreActivo = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: cuentaLocal?.nombre ?: "Administrador PrestSV"
+        val nombreGuardado = prefs.getString("nombre_admin_local_$emailActivo", null)
+        val nombreActivo = nombreGuardado
+            ?: currentUser?.displayName?.takeIf { it.isNotBlank() }
+            ?: cuentaLocal?.nombre
+            ?: "Administrador PrestSV"
         val uidActivo = currentUser?.uid ?: cuentaLocal?.uid
 
         // Obtener foto guardada (prioriza archivo local, luego respaldo en prefs)
@@ -80,7 +86,7 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
                 if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
                     val userRes = connector.getUserByUid.ref(uid = currentUser.uid).execute()
                     val userDb = userRes.data.users.firstOrNull()
-                    if (userDb != null) {
+                    if (userDb != null && nombreGuardado == null) {
                         _uiState.update { state ->
                             state.copy(
                                 nombreAdmin = userDb.nombre.ifBlank { state.nombreAdmin },
@@ -128,30 +134,39 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cambiarNombre(nuevoNombre: String, onResult: Resultado) {
         val nombre = nuevoNombre.trim()
-        val user = auth.currentUser ?: return onResult("No hay una sesión activa")
+        val ctx = getApplication<Application>()
+        val currentUser = auth.currentUser
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val emailActivo = currentUser?.email ?: cuentaLocal?.email ?: "admin@prestsv.com"
+        val prefs = ctx.getSharedPreferences("prestsv_prefs", Context.MODE_PRIVATE)
+
         if (nombre.length < 2) return onResult("El nombre debe tener al menos 2 caracteres")
 
         viewModelScope.launch {
-            try {
-                connector.updateMiNombre.execute(nombre = nombre)
-                user.updateProfile(
-                    UserProfileChangeRequest.Builder().setDisplayName(nombre).build()
-                ).esperar()
+            // 1. Guardar localmente y actualizar UI de inmediato (Cache-First)
+            prefs.edit().putString("nombre_admin_local_$emailActivo", nombre).apply()
+            _uiState.update { it.copy(nombreAdmin = nombre) }
 
-                _uiState.update { it.copy(nombreAdmin = nombre) }
-                onResult(null)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onResult("No se pudo actualizar el nombre. Revisa tu conexión.")
+            // 2. Intentar actualizar en la nube en segundo plano si hay internet
+            if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
+                try {
+                    connector.updateMiNombre.execute(nombre = nombre)
+                    currentUser.updateProfile(
+                        UserProfileChangeRequest.Builder().setDisplayName(nombre).build()
+                    ).esperar()
+                } catch (_: Exception) {
+                    // Si falla la red no lanzamos error: ya quedó actualizado localmente
+                }
             }
+
+            onResult(null)
         }
     }
 
     fun cambiarPassword(actual: String, nueva: String, confirmacion: String, onResult: Resultado) {
         val ctx = getApplication<Application>()
-        if (!com.ues.prestsv.sync.SessionAndOfflineAuthManager.hayInternet(ctx)) {
-            return onResult("No se puede cambiar la contraseña en Modo Offline (sin internet). Conéctate a una red e inténtalo de nuevo.")
+        if (!SessionAndOfflineAuthManager.hayInternet(ctx)) {
+            return onResult("No se puede cambiar la contraseña en Modo Offline. Conéctate a una red e inténtalo de nuevo.")
         }
 
         val user = auth.currentUser ?: return onResult("No hay una sesión activa en la nube")
@@ -182,6 +197,27 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun cambiarCuentaActiva(cuenta: SessionAndOfflineAuthManager.OfflineAccount, onResult: () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            auth.signOut()
+            SessionAndOfflineAuthManager.cambiarCuentaActiva(ctx, cuenta)
+            withContext(Dispatchers.Main) {
+                onResult()
+            }
+        }
+    }
+
+    fun eliminarCuentaGuardada(email: String, onResult: () -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            SessionAndOfflineAuthManager.eliminarCuentaGuardada(ctx, email)
+            withContext(Dispatchers.Main) {
+                onResult()
+            }
+        }
+    }
+
     private fun copiarRedimensionada(uri: Uri, destino: File, maxLado: Int = 512): Boolean {
         val resolver = getApplication<Application>().contentResolver
 
@@ -204,6 +240,46 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cerrarSesion() {
         auth.signOut()
+    }
+
+    fun establecerPasswordCuentaGoogle(nueva: String, confirmacion: String, onResult: Resultado) {
+        val ctx = getApplication<Application>()
+        if (!SessionAndOfflineAuthManager.hayInternet(ctx)) {
+            return onResult("Para vincular una contraseña por primera vez necesitas conexión a internet.")
+        }
+
+        val user = auth.currentUser ?: return onResult("No hay una sesión activa en la nube.")
+        val email = user.email ?: return onResult("Tu cuenta de Google no tiene un correo válido.")
+
+        if (nueva.length < 6) return onResult("La contraseña debe tener al menos 6 caracteres.")
+        if (nueva != confirmacion) return onResult("Las contraseñas no coinciden.")
+
+        viewModelScope.launch {
+            try {
+                // 1. Vincular credencial de correo/contraseña a la cuenta existente de Google
+                val credential = EmailAuthProvider.getCredential(email, nueva)
+                user.linkWithCredential(credential).esperar()
+
+                // 2. Actualizar el registro en Room con la contraseña para habilitar login offline
+                val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+                if (cuentaLocal != null) {
+                    SessionAndOfflineAuthManager.guardarCuentaLocal(
+                        context = ctx,
+                        uid = user.uid,
+                        adminId = cuentaLocal.adminId,
+                        email = email,
+                        passwordPlain = nueva,
+                        nombre = cuentaLocal.nombre,
+                        rol = cuentaLocal.rol,
+                        recordarEnDispositivo = true
+                    )
+                }
+
+                onResult(null)
+            } catch (e: Exception) {
+                onResult("Error al establecer contraseña: ${e.localizedMessage ?: "Inténtalo de nuevo."}")
+            }
+        }
     }
 }
 

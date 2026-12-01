@@ -8,6 +8,7 @@ import com.ues.prestsv.dataconnect.*
 import com.ues.prestsv.sync.OfflineSyncDatabase
 import com.ues.prestsv.sync.PendingPrestamoLocal
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,17 +29,18 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
     private val connector = PrestsvConnector.instance
     private val offlineDb = OfflineSyncDatabase.getInstance(app)
 
+    private var yaCargoInicialmente = false
+
     init {
-        // Escuchar cambios en la cola local para actualizar la UI automáticamente al sincronizar
         viewModelScope.launch {
             OfflineSyncDatabase.pendientesCountFlow.collectLatest {
-                cargarPrestamos()
+                cargarPrestamos(silencioso = true)
             }
         }
-        cargarPrestamos()
+        cargarPrestamos(silencioso = false)
     }
 
-    fun cargarPrestamos() {
+    fun cargarPrestamos(silencioso: Boolean = false) {
         val ctx = getApplication<Application>()
         val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
         val currentUser = auth.currentUser
@@ -48,11 +50,21 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
-        viewModelScope.launch {
+        val tieneDatosEnMemoria = _uiState.value.prestamos.isNotEmpty()
+        if (!silencioso && !tieneDatosEnMemoria) {
             _uiState.update { it.copy(isLoading = true, error = null) }
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 var adminUuid = _uiState.value.adminId
-                val adminIdStr: String
+                var adminIdStr = adminUuid?.toString() ?: cuentaLocal?.adminId?.toString()
+
+                // 1. CARGA INMEDIATA DESDE CACHÉ LOCAL (0 ms)
+                if (!yaCargoInicialmente && adminIdStr != null) {
+                    cargarDesdeLocalInternal(adminIdStr)
+                    yaCargoInicialmente = true
+                }
 
                 if (adminUuid == null) {
                     if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
@@ -76,7 +88,7 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
 
                 adminIdStr = adminUuid.toString()
 
-                // 1. CARGA ONLINE CON RESPALDO EN ROOM
+                // 2. ACTUALIZACIÓN SILENCIOSA DE RED EN SEGUNDO PLANO
                 if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
                     try {
                         val clientesRes = connector.getClientesByAdmin.ref(adminId = adminUuid).execute()
@@ -89,7 +101,6 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
                         val prestamosResponse = connector.getPrestamosDashboard.ref(adminId = adminUuid).execute()
                         val prestamosRemotos = prestamosResponse.data.prestamos
 
-                        // Guardar snapshot local para consulta offline
                         val snapshotPrestamos = prestamosRemotos.map { p ->
                             val fechaMillis = try {
                                 p.fechaInicio.toDate().time
@@ -117,33 +128,21 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         offlineDb.guardarSnapshotPrestamos(snapshotPrestamos)
 
-                        // Combinar remotos + pendientes locales en Room
                         val pendientes = offlineDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdStr)
                         val todosCombinados = (pendientes + snapshotPrestamos)
                             .distinctBy { it.localId }
                             .filter { it.clienteId !in clientesInactivosIds }
 
                         procesarYMapearPrestamos(todosCombinados, adminIdStr)
+                        yaCargoInicialmente = true
                         return@launch
-                    } catch (_: Exception) {
-                        // Fallback a local si falla la red a mitad de consulta
-                    }
+                    } catch (_: Exception) {}
                 }
 
-                // 2. CARGA OFFLINE DESDE ROOM Y SNAPSHOTS
-                val clientesLocales = offlineDb.clienteDao().obtenerClientesPorAdmin(adminIdStr) +
-                        offlineDb.obtenerSnapshotClientes(adminIdStr)
-                val inactivosIds = clientesLocales
-                    .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
-                    .map { it.localId }
-                    .toSet()
-
-                val prestamosLocales = (offlineDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdStr) +
-                        offlineDb.obtenerSnapshotPrestamos(adminIdStr))
-                    .distinctBy { it.localId }
-                    .filter { it.clienteId !in inactivosIds }
-
-                procesarYMapearPrestamos(prestamosLocales, adminIdStr)
+                // Fallback local si falla la red o está offline
+                if (adminIdStr != null) {
+                    cargarDesdeLocalInternal(adminIdStr)
+                }
 
             } catch (e: Exception) {
                 _uiState.update {
@@ -151,6 +150,22 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    private fun cargarDesdeLocalInternal(adminIdStr: String) {
+        val clientesLocales = offlineDb.clienteDao().obtenerClientesPorAdmin(adminIdStr) +
+                offlineDb.obtenerSnapshotClientes(adminIdStr)
+        val inactivosIds = clientesLocales
+            .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
+            .map { it.localId }
+            .toSet()
+
+        val prestamosLocales = (offlineDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdStr) +
+                offlineDb.obtenerSnapshotPrestamos(adminIdStr))
+            .distinctBy { it.localId }
+            .filter { it.clienteId !in inactivosIds }
+
+        procesarYMapearPrestamos(prestamosLocales, adminIdStr)
     }
 
     private fun procesarYMapearPrestamos(

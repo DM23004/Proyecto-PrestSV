@@ -47,7 +47,7 @@ class InicioFragment : Fragment() {
         prestamosAdapter = PrestamosAdapter(emptyList()) { grupoCliente ->
             val dialog = PrestamosClienteDialogFragment.newInstance(grupoCliente)
             dialog.setOnPrestamoActualizadoListener {
-                viewModel.cargarDatosDashboard()
+                viewModel.cargarDatosDashboard(silencioso = true)
             }
             dialog.show(parentFragmentManager, PrestamosClienteDialogFragment.TAG)
         }
@@ -157,7 +157,7 @@ class InicioFragment : Fragment() {
     }
 
     private fun aplicarEstiloBotonPagina(boton: TextView, esActiva: Boolean, habilitado: Boolean) {
-        val context = requireContext()
+        val context = context ?: return
         if (esActiva) {
             boton.setBackgroundResource(R.drawable.bg_page_active)
             boton.setTextColor(ContextCompat.getColor(context, R.color.on_primary_text))
@@ -178,6 +178,6 @@ class InicioFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.cargarDatosDashboard()
+        viewModel.cargarDatosDashboard(silencioso = true)
     }
 }

@@ -17,11 +17,14 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.dataconnect.OptionalVariable
 import com.hbb20.CountryCodePicker
 import com.ues.prestsv.R
+import com.ues.prestsv.dataconnect.CreateClienteMutation
 import com.ues.prestsv.dataconnect.PrestsvConnector
 import com.ues.prestsv.dataconnect.execute
 import com.ues.prestsv.dataconnect.instance
+import com.ues.prestsv.dataconnect.ref
 import com.ues.prestsv.sync.CloudSyncWorker
 import com.ues.prestsv.sync.OfflineSyncDatabase
 import com.ues.prestsv.sync.PendingClienteLocal
@@ -162,92 +165,74 @@ class CrearClienteDialogFragment : DialogFragment() {
 
         val telefonoCompleto = ccp.fullNumberWithPlus
         val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
-        val usuario = auth.currentUser
+        val adminIdStr = cuentaLocal?.adminId?.toString()
 
-        if (usuario == null && cuentaLocal == null) {
-            Toast.makeText(ctx, "Sin sesión activa", Toast.LENGTH_SHORT).show()
+        if (adminIdStr.isNullOrEmpty()) {
+            Toast.makeText(ctx, "Sin sesión activa de administrador", Toast.LENGTH_SHORT).show()
             return
         }
 
         btnGuardar.isEnabled = false
 
-        // MODO OFFLINE -> Guardar en cola local temporal
-        if (!SessionAndOfflineAuthManager.hayInternet(ctx)) {
-            val adminIdStr = cuentaLocal?.adminId?.toString() ?: return
-            val offlineDb = OfflineSyncDatabase.getInstance(ctx)
-            val duiLimpio = dui.replace("-", "").trim()
+        val offlineDb = OfflineSyncDatabase.getInstance(ctx)
+        val duiLimpio = dui.replace("-", "").trim()
+        val todosLocales = offlineDb.obtenerSnapshotClientes() + offlineDb.obtenerClientesPendientes()
 
-            val todosLocales = offlineDb.obtenerSnapshotClientes() + offlineDb.obtenerClientesPendientes()
-            if (todosLocales.any { it.dui.replace("-", "").trim() == duiLimpio }) {
-                etDui.error = "Este DUI ya se encuentra registrado"
-                btnGuardar.isEnabled = true
-                return
-            }
-
-            offlineDb.insertarClientePendiente(
-                PendingClienteLocal(
-                    localId = UUID.randomUUID().toString(),
-                    adminId = adminIdStr,
-                    nombreCompleto = nombre,
-                    dui = dui,
-                    telefono = telefonoCompleto,
-                    direccion = direccion.ifEmpty { null },
-                    estadoGeneral = estado
-                )
-            )
-            CloudSyncWorker.encolarSincronizacionInmediata(ctx)
-            Toast.makeText(ctx, "Cliente guardado en local (se subirá al conectar)", Toast.LENGTH_SHORT).show()
-            setFragmentResult(REQUEST_KEY, bundleOf(RESULT_KEY_EXITO to true))
-            dismiss()
+        if (todosLocales.any { it.dui.replace("-", "").trim() == duiLimpio }) {
+            etDui.error = "Este DUI ya se encuentra registrado"
+            btnGuardar.isEnabled = true
             return
         }
 
-        // MODO ONLINE -> Guardar directo en Firebase Data Connect
-        lifecycleScope.launch {
-            try {
-                val uid = usuario?.uid ?: cuentaLocal?.uid.orEmpty()
-                val userResponse = connector.getUserByUid.execute(uid = uid)
-                val userData = userResponse.data?.users?.firstOrNull()
+        val nuevoLocalId = UUID.randomUUID().toString()
 
-                if (userData == null) {
-                    Toast.makeText(ctx, "Usuario no encontrado", Toast.LENGTH_SHORT).show()
-                    btnGuardar.isEnabled = true
-                    return@launch
+        // 1. Guardar localmente en Room
+        offlineDb.insertarClientePendiente(
+            PendingClienteLocal(
+                localId = nuevoLocalId,
+                adminId = adminIdStr,
+                nombreCompleto = nombre,
+                dui = dui,
+                telefono = telefonoCompleto,
+                direccion = direccion.ifEmpty { null },
+                estadoGeneral = estado
+            )
+        )
+
+        // 2. Subida en segundo plano / inmediata
+        if (SessionAndOfflineAuthManager.hayInternet(ctx)) {
+            lifecycleScope.launch {
+                try {
+                    val adminUuid = UUID.fromString(adminIdStr)
+                    val dirOpt = if (direccion.isNotBlank()) {
+                        OptionalVariable.Value(direccion)
+                    } else {
+                        OptionalVariable.Undefined
+                    }
+
+                    val vars = CreateClienteMutation.Variables(
+                        adminId = adminUuid,
+                        nombreCompleto = nombre,
+                        dui = dui,
+                        telefono = telefonoCompleto,
+                        direccion = dirOpt,
+                        estadoGeneral = estado
+                    )
+                    val res = connector.createCliente.ref(vars).execute()
+                    val cloudId = res.data.cliente_insert.id.toString()
+
+                    offlineDb.actualizarClienteIdEnDependencias(nuevoLocalId, cloudId)
+                    offlineDb.eliminarClienteSincronizado(nuevoLocalId)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                    CloudSyncWorker.encolarSincronizacionInmediata(ctx)
                 }
-
-                val clientesExistentesResponse = connector.getClientesByAdmin.execute(adminId = userData.id)
-                val clientesExistentes = clientesExistentesResponse.data?.clientes ?: emptyList()
-
-                val duiLimpio = dui.replace("-", "").trim()
-                val duiExistente = clientesExistentes.any { cliente ->
-                    cliente.dui.replace("-", "").trim() == duiLimpio
-                }
-
-                if (duiExistente) {
-                    etDui.error = "Este DUI ya se encuentra registrado"
-                    btnGuardar.isEnabled = true
-                    return@launch
-                }
-
-                connector.createCliente.execute(
-                    adminId = userData.id,
-                    nombreCompleto = nombre,
-                    dui = dui,
-                    telefono = telefonoCompleto,
-                    estadoGeneral = estado
-                ) {
-                    this.direccion = direccion.ifEmpty { null }
-                }
-
-                Toast.makeText(ctx, "Cliente registrado exitosamente", Toast.LENGTH_SHORT).show()
-                setFragmentResult(REQUEST_KEY, bundleOf(RESULT_KEY_EXITO to true))
-                dismiss()
-
-            } catch (e: Exception) {
-                e.printStackTrace()
-                Toast.makeText(ctx, "Error al guardar el cliente", Toast.LENGTH_SHORT).show()
-                btnGuardar.isEnabled = true
             }
+        } else {
+            CloudSyncWorker.encolarSincronizacionInmediata(ctx)
         }
+
+        setFragmentResult(REQUEST_KEY, bundleOf(RESULT_KEY_EXITO to true))
+        dismiss()
     }
 }

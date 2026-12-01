@@ -7,7 +7,6 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
@@ -57,7 +56,7 @@ class PrestamosFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        viewModel.cargarPrestamos()
+        viewModel.cargarPrestamos(silencioso = true)
     }
 
     private fun initViews(v: View) {
@@ -79,7 +78,7 @@ class PrestamosFragment : Fragment() {
         adapter = PrestamosAdapter(emptyList()) { grupoCliente ->
             val dialog = PrestamosClienteDialogFragment.newInstance(grupoCliente)
             dialog.setOnPrestamoActualizadoListener {
-                viewModel.cargarPrestamos()
+                viewModel.cargarPrestamos(silencioso = true)
             }
             dialog.show(parentFragmentManager, PrestamosClienteDialogFragment.TAG)
         }
@@ -92,7 +91,7 @@ class PrestamosFragment : Fragment() {
             viewModel.buscar(text?.toString().orEmpty())
         }
 
-        btnFiltroEstado.setOnClickListener { mostrarMenuFiltro(it) }
+        btnFiltroEstado.setOnClickListener { cambiarFiltroEstado() }
 
         btnAnterior.setOnClickListener {
             val currentState = viewModel.uiState.value
@@ -122,37 +121,33 @@ class PrestamosFragment : Fragment() {
         fabAgregar.setOnClickListener {
             val dialog = CrearPrestamoDialogFragment.newInstance()
             dialog.setOnPrestamoCreadoListener {
-                viewModel.cargarPrestamos()
+                viewModel.cargarPrestamos(silencioso = true)
             }
             dialog.show(childFragmentManager, CrearPrestamoDialogFragment.TAG)
         }
     }
 
-    private fun mostrarMenuFiltro(view: View) {
-        val popup = PopupMenu(requireContext(), view)
-        val opciones = listOf(
+    private fun cambiarFiltroEstado() {
+        val estados = listOf(
             getString(R.string.filtro_todos),
             getString(R.string.filtro_al_dia),
             getString(R.string.filtro_en_mora),
             getString(R.string.filtro_finalizado)
         )
-        opciones.forEachIndexed { index, opcion ->
-            popup.menu.add(0, index, index, opcion)
-        }
+        val actual = viewModel.uiState.value.filtroEstado
+        val indiceActual = estados.indexOfFirst { it.equals(actual, ignoreCase = true) }.coerceAtLeast(0)
+        val siguiente = estados[(indiceActual + 1) % estados.size]
 
-        popup.setOnMenuItemClickListener { menuItem ->
-            val seleccionado = opciones[menuItem.itemId]
-            tvFiltroEstado.text = seleccionado
-            viewModel.setFiltroEstado(seleccionado)
-            true
-        }
-        popup.show()
+        tvFiltroEstado.text = siguiente
+        viewModel.setFiltroEstado(siguiente)
     }
 
     private fun observeState() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState.collect { state ->
+                    if (!isAdded || context == null) return@collect
+                    tvFiltroEstado.text = state.filtroEstado
                     adapter.actualizarLista(state.gruposFiltrados)
 
                     if (state.gruposFiltrados.isEmpty() && !state.isLoading) {
@@ -170,6 +165,7 @@ class PrestamosFragment : Fragment() {
     }
 
     private fun actualizarPaginacion(state: PrestamosUiState) {
+        if (!isAdded || context == null) return
         val total = state.gruposClientesTotal
         val inicio = if (total == 0) 0 else ((state.paginaActual - 1) * state.elementosPorPagina) + 1
         val fin = (state.paginaActual * state.elementosPorPagina).coerceAtMost(total)
@@ -207,15 +203,15 @@ class PrestamosFragment : Fragment() {
     }
 
     private fun actualizarEstiloBotonPagina(textView: TextView, esActivo: Boolean, habilitado: Boolean) {
-        val context = requireContext()
+        val ctx = context ?: return
         if (esActivo) {
             textView.setBackgroundResource(R.drawable.bg_page_active)
-            textView.setTextColor(ContextCompat.getColor(context, R.color.on_primary_text))
+            textView.setTextColor(ContextCompat.getColor(ctx, R.color.on_primary_text))
             textView.alpha = 1.0f
             textView.isEnabled = true
         } else {
             textView.setBackgroundResource(R.drawable.bg_page_inactive)
-            textView.setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            textView.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
             textView.alpha = if (habilitado) 1.0f else 0.45f
             textView.isEnabled = habilitado
         }
