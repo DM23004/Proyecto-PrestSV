@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
+    <!-- Permisos de red (API REST AWS EC2 y monitoreo de estado Online/Offline) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Permiso para recordatorios diarios de cobro -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="PrestSV"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.PrestSV">
+        android:theme="@style/Theme.PrestSV"
+        android:usesCleartextTraffic="false"
+        tools:targetApi="31">
 
         <!-- PANTALLA SPLASH COMO PUNTO DE ENTRADA PRINCIPAL -->
         <activity
@@ -23,18 +32,21 @@
             </intent-filter>
         </activity>
 
-        <!-- PANTALLA DE LOGIN (Ya no lleva el intent-filter MAIN) -->
+        <!-- PANTALLA DE LOGIN -->
         <activity
             android:name=".auth.LoginActivity"
             android:exported="false" />
 
-        <!-- DECLARACIÓN DE TU PANTALLA DE REGISTRO -->
-        <activity android:name=".auth.RegisterActivity" />
+        <!-- PANTALLA DE REGISTRO -->
+        <activity
+            android:name=".auth.RegisterActivity"
+            android:exported="false" />
 
-        <!-- DECLARACIÓN DEL DASHBOARD -->
+        <!-- DASHBOARD PRINCIPAL -->
         <activity
             android:name=".dashboard.DashboardActivity"
             android:exported="false" />
+
     </application>
 
 </manifest>

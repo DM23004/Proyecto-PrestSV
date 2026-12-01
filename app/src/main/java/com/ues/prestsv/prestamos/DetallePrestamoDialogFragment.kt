@@ -18,10 +18,11 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
-import com.google.firebase.dataconnect.*
 import com.ues.prestsv.R
-import com.ues.prestsv.dataconnect.*
+import com.ues.prestsv.sync.CloudSyncWorker
 import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PatchPrestamoRequest
+import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,10 +33,8 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 import kotlin.math.abs
 
-/** Fila del historial: puede venir de la nube o de la cola local (aún sin subir). */
 private data class FilaPago(
     val tipo: String,
     val fecha: Date?,
@@ -83,6 +82,7 @@ class DetallePrestamoDialogFragment : DialogFragment() {
         }
 
         val ctx = requireContext()
+        val api = PrestsvApiClient.api
 
         val tvNombre = view.findViewById<TextView>(R.id.tvDetalleClienteNombre)
         val tvDui = view.findViewById<TextView>(R.id.tvDetalleClienteDui)
@@ -110,7 +110,6 @@ class DetallePrestamoDialogFragment : DialogFragment() {
 
         val esFinalizado = prestamo.estado.equals("Finalizado", ignoreCase = true) || prestamo.saldoPendiente <= 0.0
 
-        // 1. Mostrar información del préstamo y sus cuotas
         tvNombre.text = prestamo.clienteNombre
         tvDui.text = "DUI: ${prestamo.clienteDui}"
         tvSaldo.text = formatoMoneda.format(if (esFinalizado) 0.0 else prestamo.saldoPendiente)
@@ -125,9 +124,8 @@ class DetallePrestamoDialogFragment : DialogFragment() {
         tvCapital.text = formatoMoneda.format(prestamo.montoPrestado)
         tvTasa.text = "${prestamo.tasaInteres}%"
         tvMontoTotal.text = formatoMoneda.format(prestamo.montoTotal)
-        tvFechas.text = "Día ${prestamo.diaPagoMensual} (Inicio:${prestamo.fechaInicioTexto})"
+        tvFechas.text = "Día ${prestamo.diaPagoMensual} (Inicio: ${prestamo.fechaInicioTexto})"
 
-        // Configurar estado visual con colores adaptados a Modo Claro y Oscuro
         tvBadge.text = if (esFinalizado) "Finalizado" else prestamo.estado
         when {
             esFinalizado -> {
@@ -148,11 +146,7 @@ class DetallePrestamoDialogFragment : DialogFragment() {
             }
         }
 
-        val connector = PrestsvConnector.instance
-        val prestamoUuid = UUID.fromString(prestamo.id)
-        val clienteUuid = UUID.fromString(prestamo.clienteId)
-
-        // 2. Historial de cuotas: Nube (si hay internet) + Snapshot local + Pagos locales pendientes
+        // 2. Historial de cuotas: API REST (si hay internet) + Snapshot local + Pagos locales pendientes
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             val offlineDb = OfflineSyncDatabase.getInstance(ctx)
             val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
@@ -160,20 +154,17 @@ class DetallePrestamoDialogFragment : DialogFragment() {
 
             val filas = mutableListOf<FilaPago>()
 
-            // a) Intentar obtener pagos de la nube si hay conexión a internet
             if (SessionAndOfflineAuthManager.hayInternet(ctx)) {
                 try {
-                    val res = withTimeoutOrNull(8000L) {
-                        connector.getHistorialPagos.ref(prestamoId = prestamoUuid).execute()
+                    val pagosRemotos = withTimeoutOrNull(8000L) {
+                        api.getPagosByPrestamo(prestamo.id)
                     }
-                    res?.data?.pagos?.forEach { pago ->
-                        val fecha = try { pago.fechaPago.toDate() } catch (_: Exception) { null }
-                        filas.add(FilaPago(pago.tipoPago, fecha, pago.montoPagado, pendiente = false))
+                    pagosRemotos?.forEach { pago ->
+                        filas.add(FilaPago(pago.tipoPago, pago.fechaPagoDate(), pago.montoPagado, pendiente = false))
                     }
                 } catch (_: Exception) {}
             }
 
-            // b) Si no hay internet o no se obtuvieron pagos de la nube, cargar del Snapshot en Room
             if (filas.isEmpty()) {
                 try {
                     val snapshotPagos = offlineDb.obtenerSnapshotPagos(adminIdStr)
@@ -184,7 +175,6 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                 } catch (_: Exception) {}
             }
 
-            // c) Cargar los pagos guardados localmente pendientes de sincronizar
             try {
                 val pendientesLocales = (offlineDb.pagoDao().obtenerPagosPorAdmin(adminIdStr) + offlineDb.obtenerPagosPendientes())
                     .distinctBy { it.localId }
@@ -279,44 +269,62 @@ class DetallePrestamoDialogFragment : DialogFragment() {
             }
         }
 
-        // 4. Alternar Estado (Al día <-> En mora)
+        // 4. Alternar Estado (Al día <-> En mora) con soporte Online + Offline
         btnCambiarMora.setOnClickListener {
             val pasaraAMora = !prestamo.estado.equals("En mora", ignoreCase = true)
             val nuevoEstadoPrestamo = if (pasaraAMora) "EN_MORA" else "AL_DIA"
             val nuevoEstadoCliente = if (pasaraAMora) "En mora" else "Al día"
 
             btnCambiarMora.isEnabled = false
-            viewLifecycleOwner.lifecycleScope.launch {
-                try {
-                    val varsPrestamo = ActualizarSaldoPrestamoMutation.Variables(
-                        id = prestamoUuid,
-                        saldoPendiente = prestamo.saldoPendiente,
-                        cuotasPagadas = prestamo.cuotasPagadas,
-                        estado = nuevoEstadoPrestamo
-                    )
-                    connector.actualizarSaldoPrestamo.ref(varsPrestamo).execute()
+            val appCtx = ctx.applicationContext
+            val offlineDb = OfflineSyncDatabase.getInstance(appCtx)
+            val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(appCtx)
+            val adminIdStr = cuentaLocal?.adminId?.toString().orEmpty()
 
-                    val clienteRes = connector.getClienteById.ref(clienteId = clienteUuid).execute()
-                    val clienteDb = clienteRes.data.clientes.firstOrNull()
-                    if (clienteDb != null) {
-                        val varsCliente = UpdateClienteMutation.Variables(
-                            id = clienteUuid,
-                            nombreCompleto = clienteDb.nombreCompleto,
-                            dui = clienteDb.dui,
-                            telefono = clienteDb.telefono,
-                            direccion = OptionalVariable.Value(clienteDb.direccion),
-                            estadoGeneral = nuevoEstadoCliente
-                        )
-                        connector.updateCliente.ref(varsCliente).execute()
-                    }
+            // Actualizar snapshot local inmediatamente (funciona aunque no haya internet)
+            val snapPrestamos = offlineDb.obtenerSnapshotPrestamos(adminIdStr).map { p ->
+                if (p.localId == prestamo.id) p.copy(estado = nuevoEstadoPrestamo) else p
+            }
+            if (snapPrestamos.isNotEmpty()) {
+                offlineDb.guardarSnapshotPrestamos(snapPrestamos)
+            }
 
-                    Toast.makeText(ctx, "Estado actualizado a $nuevoEstadoCliente", Toast.LENGTH_SHORT).show()
-                    onPrestamoActualizadoListener?.invoke()
-                    dismiss()
-                } catch (_: Exception) {
-                    btnCambiarMora.isEnabled = true
-                    Toast.makeText(ctx, "Error al cambiar estado", Toast.LENGTH_SHORT).show()
+            offlineDb.obtenerPrestamosPendientes(adminIdStr)
+                .firstOrNull { it.localId == prestamo.id }
+                ?.let { pend ->
+                    offlineDb.insertarPrestamoPendiente(pend.copy(estado = nuevoEstadoPrestamo))
                 }
+
+            val snapClientes = offlineDb.obtenerSnapshotClientes(adminIdStr)
+            snapClientes.firstOrNull { it.localId == prestamo.clienteId }?.let { cli ->
+                val cliActualizado = cli.copy(estadoGeneral = nuevoEstadoCliente)
+                offlineDb.insertarClientePendiente(cliActualizado)
+                offlineDb.guardarSnapshotClientes(
+                    snapClientes.map { if (it.localId == prestamo.clienteId) cliActualizado else it }
+                )
+            }
+
+            viewLifecycleOwner.lifecycleScope.launch {
+                if (SessionAndOfflineAuthManager.hayInternet(appCtx)) {
+                    try {
+                        api.patchPrestamo(
+                            id = prestamo.id,
+                            body = PatchPrestamoRequest(
+                                estado = nuevoEstadoPrestamo,
+                                estadoCliente = nuevoEstadoCliente
+                            )
+                        )
+                        offlineDb.eliminarClienteSincronizado(prestamo.clienteId)
+                    } catch (_: Exception) {
+                        CloudSyncWorker.encolarSincronizacionInmediata(appCtx)
+                    }
+                } else {
+                    CloudSyncWorker.encolarSincronizacionInmediata(appCtx)
+                }
+
+                Toast.makeText(appCtx, "Estado actualizado a $nuevoEstadoCliente", Toast.LENGTH_SHORT).show()
+                onPrestamoActualizadoListener?.invoke()
+                if (isAdded) dismiss()
             }
         }
 

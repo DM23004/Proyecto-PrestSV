@@ -17,9 +17,10 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.snackbar.Snackbar
 import com.google.firebase.auth.FirebaseAuth
 import com.ues.prestsv.R
-import com.ues.prestsv.dataconnect.PrestsvConnector
-import com.ues.prestsv.dataconnect.execute
-import com.ues.prestsv.dataconnect.instance
+import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PendingClienteLocal
+import com.ues.prestsv.sync.PrestsvApiClient
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,7 +45,7 @@ class ClientesFragment : Fragment() {
     private lateinit var adapter: ClienteAdapter
 
     private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
-    private lateinit var connector: PrestsvConnector
+    private val api = PrestsvApiClient.api
 
     private var todosLosClientes = emptyList<Cliente>()
     private var clientesFiltrados = emptyList<Cliente>()
@@ -69,8 +70,6 @@ class ClientesFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-
-        connector = PrestsvConnector.instance
 
         inicializarVistas(view)
         configurarRecycler()
@@ -170,7 +169,7 @@ class ClientesFragment : Fragment() {
                 "Al día" -> !esInactivo && (estadoCliente.contains("día") || estadoCliente.contains("dia") || estadoCliente == "activo")
                 "En mora" -> !esInactivo && estadoCliente.contains("mora")
                 "Inactivo" -> esInactivo
-                else -> true // "Todos": incluye todos los registros (activos, en mora e inactivos)
+                else -> true
             }
 
             coincideTexto && coincideEstado
@@ -218,8 +217,8 @@ class ClientesFragment : Fragment() {
 
     private fun cargarClientes(silencioso: Boolean = false) {
         val ctx = context ?: return
-        val offlineDb = com.ues.prestsv.sync.OfflineSyncDatabase.getInstance(ctx)
-        val cuentaLocal = com.ues.prestsv.sync.SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val offlineDb = OfflineSyncDatabase.getInstance(ctx)
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
         val usuario = auth.currentUser
 
         if (usuario == null && cuentaLocal == null) {
@@ -251,61 +250,56 @@ class ClientesFragment : Fragment() {
                 }
             }
 
-            // 2. ACTUALIZACIÓN SILENCIOSA DE RED (EN SEGUNDO PLANO)
+            // 2. ACTUALIZACIÓN SILENCIOSA DESDE API REST EN EC2
             try {
-                if (com.ues.prestsv.sync.SessionAndOfflineAuthManager.hayInternet(ctx) && usuario != null) {
-                    val userResponse = connector.getUserByUid.execute(uid = usuario.uid)
-                    val userData = userResponse.data?.users?.firstOrNull()
+                if (SessionAndOfflineAuthManager.hayInternet(ctx) && usuario != null) {
+                    val userData = api.getMe()
+                    val remotos = api.getClientes()
 
-                    if (userData != null) {
-                        val clientesResponse = connector.getClientesByAdmin.execute(adminId = userData.id)
-                        val remotos = clientesResponse.data?.clientes ?: emptyList()
+                    // Guardar snapshot local
+                    offlineDb.guardarSnapshotClientes(
+                        remotos.map { c ->
+                            PendingClienteLocal(
+                                localId = c.id,
+                                adminId = userData.id,
+                                nombreCompleto = c.nombreCompleto,
+                                dui = c.dui,
+                                telefono = c.telefono,
+                                direccion = c.direccion,
+                                estadoGeneral = c.estadoGeneral
+                            )
+                        }
+                    )
 
-                        // Guardar snapshot local
-                        offlineDb.guardarSnapshotClientes(
-                            remotos.map { c ->
-                                com.ues.prestsv.sync.PendingClienteLocal(
-                                    localId = c.id.toString(),
-                                    adminId = userData.id.toString(),
-                                    nombreCompleto = c.nombreCompleto,
-                                    dui = c.dui,
-                                    telefono = c.telefono,
-                                    direccion = c.direccion,
-                                    estadoGeneral = c.estadoGeneral
-                                )
-                            }
+                    val listaNube = remotos.map { clienteData ->
+                        Cliente(
+                            id = clienteData.id,
+                            nombreCompleto = clienteData.nombreCompleto,
+                            dui = clienteData.dui,
+                            telefono = clienteData.telefono,
+                            direccion = clienteData.direccion,
+                            estadoGeneral = clienteData.estadoGeneral
                         )
-
-                        val listaNube = remotos.map { clienteData ->
-                            Cliente(
-                                id = clienteData.id.toString(),
-                                nombreCompleto = clienteData.nombreCompleto,
-                                dui = clienteData.dui,
-                                telefono = clienteData.telefono,
-                                direccion = clienteData.direccion,
-                                estadoGeneral = clienteData.estadoGeneral
-                            )
-                        }
-
-                        val listaPendientes = offlineDb.obtenerClientesPendientes().map { p ->
-                            Cliente(
-                                id = p.localId,
-                                nombreCompleto = p.nombreCompleto,
-                                dui = p.dui,
-                                telefono = p.telefono,
-                                direccion = p.direccion,
-                                estadoGeneral = p.estadoGeneral
-                            )
-                        }
-
-                        todosLosClientes = (listaPendientes + listaNube).distinctBy { it.dui }
-                        yaCargoInicialmente = true
-
-                        withContext(Dispatchers.Main) {
-                            if (isAdded && context != null) aplicarFiltros()
-                        }
-                        return@launch
                     }
+
+                    val listaPendientes = offlineDb.obtenerClientesPendientes().map { p ->
+                        Cliente(
+                            id = p.localId,
+                            nombreCompleto = p.nombreCompleto,
+                            dui = p.dui,
+                            telefono = p.telefono,
+                            direccion = p.direccion,
+                            estadoGeneral = p.estadoGeneral
+                        )
+                    }
+
+                    todosLosClientes = (listaPendientes + listaNube).distinctBy { it.dui }
+                    yaCargoInicialmente = true
+
+                    withContext(Dispatchers.Main) {
+                        if (isAdded && context != null) aplicarFiltros()
+                    }
+                    return@launch
                 }
             } catch (_: Exception) {}
 

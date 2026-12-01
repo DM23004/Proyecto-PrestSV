@@ -4,9 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
-import com.ues.prestsv.dataconnect.*
 import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PendingClienteLocal
 import com.ues.prestsv.sync.PendingPrestamoLocal
+import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.ceil
 
 class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
@@ -26,7 +28,7 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
     val uiState: StateFlow<PrestamosUiState> = _uiState.asStateFlow()
 
     private val auth = FirebaseAuth.getInstance()
-    private val connector = PrestsvConnector.instance
+    private val api = PrestsvApiClient.api
     private val offlineDb = OfflineSyncDatabase.getInstance(app)
 
     private var yaCargoInicialmente = false
@@ -69,11 +71,8 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
                 if (adminUuid == null) {
                     if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
                         try {
-                            val userQuery = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-                            val usuarioDb = userQuery.data.users.firstOrNull()
-                            if (usuarioDb != null) {
-                                adminUuid = usuarioDb.id
-                            }
+                            val usuarioDb = api.getMe()
+                            adminUuid = UUID.fromString(usuarioDb.id)
                         } catch (_: Exception) {}
                     }
                     if (adminUuid == null) {
@@ -88,29 +87,41 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
 
                 adminIdStr = adminUuid.toString()
 
-                // 2. ACTUALIZACIÓN SILENCIOSA DE RED EN SEGUNDO PLANO
+                // 2. ACTUALIZACIÓN SILENCIOSA DESDE API REST EN EC2
                 if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
                     try {
-                        val clientesRes = connector.getClientesByAdmin.ref(adminId = adminUuid).execute()
-                        val clientesRemotos = clientesRes.data.clientes
+                        val clientesRemotos = api.getClientes()
+                        offlineDb.guardarSnapshotClientes(
+                            clientesRemotos.map { c ->
+                                PendingClienteLocal(
+                                    localId = c.id,
+                                    adminId = adminIdStr,
+                                    nombreCompleto = c.nombreCompleto,
+                                    dui = c.dui,
+                                    telefono = c.telefono,
+                                    direccion = c.direccion,
+                                    estadoGeneral = c.estadoGeneral
+                                )
+                            }
+                        )
+
                         val clientesInactivosIds = clientesRemotos
                             .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
-                            .map { it.id.toString() }
+                            .map { it.id }
                             .toSet()
 
-                        val prestamosResponse = connector.getPrestamosDashboard.ref(adminId = adminUuid).execute()
-                        val prestamosRemotos = prestamosResponse.data.prestamos
+                        val prestamosRemotos = api.getPrestamos()
 
                         val snapshotPrestamos = prestamosRemotos.map { p ->
                             val fechaMillis = try {
-                                p.fechaInicio.toDate().time
+                                p.fechaInicioDate().time
                             } catch (_: Exception) {
                                 System.currentTimeMillis()
                             }
                             PendingPrestamoLocal(
-                                localId = p.id.toString(),
+                                localId = p.id,
                                 adminId = adminIdStr,
-                                clienteId = p.cliente.id.toString(),
+                                clienteId = p.cliente.id,
                                 clienteNombre = p.cliente.nombreCompleto,
                                 clienteDui = p.cliente.dui,
                                 clienteTelefono = p.cliente.telefono,
@@ -122,8 +133,8 @@ class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
                                 fechaInicioMillis = fechaMillis,
                                 diaPagoMensual = p.diaPagoMensual,
                                 estado = p.estado,
-                                cuotasPagadas = p.cuotasPagadas ?: 0,
-                                cargoMoraFijo = p.cargoMoraFijo ?: 0.0
+                                cuotasPagadas = p.cuotasPagadas,
+                                cargoMoraFijo = p.cargoMoraFijo
                             )
                         }
                         offlineDb.guardarSnapshotPrestamos(snapshotPrestamos)

@@ -13,11 +13,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.UserProfileChangeRequest
-import com.ues.prestsv.dataconnect.PrestsvConnector
-import com.ues.prestsv.dataconnect.execute
-import com.ues.prestsv.dataconnect.instance
-import com.ues.prestsv.dataconnect.ref
+import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
+import com.ues.prestsv.sync.UpdateMeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,7 +44,7 @@ typealias Resultado = (error: String?) -> Unit
 class AjustesViewModel(app: Application) : AndroidViewModel(app) {
 
     private val auth = FirebaseAuth.getInstance()
-    private val connector = PrestsvConnector.instance
+    private val api = PrestsvApiClient.api
 
     private val _uiState = MutableStateFlow(AjustesUiState())
     val uiState: StateFlow<AjustesUiState> = _uiState.asStateFlow()
@@ -68,9 +66,9 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
             ?: "Administrador PrestSV"
         val uidActivo = currentUser?.uid ?: cuentaLocal?.uid
 
-        // Obtener foto guardada (prioriza archivo local, luego respaldo en prefs)
         val fotoArchivo = uidActivo?.let { archivoFoto(it).takeIf { f -> f.exists() }?.absolutePath }
         val fotoRuta = fotoArchivo ?: SessionAndOfflineAuthManager.obtenerRutaFotoLocal(ctx, emailActivo)
+            ?.takeIf { File(it).exists() }
 
         _uiState.update {
             it.copy(
@@ -84,9 +82,8 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
-                    val userRes = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-                    val userDb = userRes.data.users.firstOrNull()
-                    if (userDb != null && nombreGuardado == null) {
+                    val userDb = api.getMe()
+                    if (nombreGuardado == null) {
                         _uiState.update { state ->
                             state.copy(
                                 nombreAdmin = userDb.nombre.ifBlank { state.nombreAdmin },
@@ -110,7 +107,7 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
             val ok = withContext(Dispatchers.IO) {
                 try {
                     copiarRedimensionada(uri, archivoFoto(uid))
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     false
                 }
             }
@@ -132,6 +129,43 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun eliminarFoto(onResult: Resultado) {
+        val ctx = getApplication<Application>()
+        val currentUser = auth.currentUser
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val uid = currentUser?.uid ?: cuentaLocal?.uid ?: return onResult("No hay una sesión activa")
+        val email = currentUser?.email ?: cuentaLocal?.email ?: ""
+
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    val archivo = archivoFoto(uid)
+                    if (archivo.exists()) {
+                        archivo.delete()
+                    }
+                    val rutaGuardada = SessionAndOfflineAuthManager.obtenerRutaFotoLocal(ctx, email)
+                    if (!rutaGuardada.isNullOrBlank()) {
+                        val archivoExtra = File(rutaGuardada)
+                        if (archivoExtra.exists()) {
+                            archivoExtra.delete()
+                        }
+                    }
+                    if (email.isNotBlank()) {
+                        SessionAndOfflineAuthManager.eliminarRutaFotoLocal(ctx, email)
+                    }
+                } catch (_: Exception) {}
+            }
+
+            _uiState.update {
+                it.copy(
+                    fotoPath = null,
+                    fotoVersion = it.fotoVersion + 1
+                )
+            }
+            onResult(null)
+        }
+    }
+
     fun cambiarNombre(nuevoNombre: String, onResult: Resultado) {
         val nombre = nuevoNombre.trim()
         val ctx = getApplication<Application>()
@@ -143,20 +177,16 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
         if (nombre.length < 2) return onResult("El nombre debe tener al menos 2 caracteres")
 
         viewModelScope.launch {
-            // 1. Guardar localmente y actualizar UI de inmediato (Cache-First)
             prefs.edit().putString("nombre_admin_local_$emailActivo", nombre).apply()
             _uiState.update { it.copy(nombreAdmin = nombre) }
 
-            // 2. Intentar actualizar en la nube en segundo plano si hay internet
             if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
                 try {
-                    connector.updateMiNombre.execute(nombre = nombre)
+                    api.updateMe(UpdateMeRequest(nombre = nombre))
                     currentUser.updateProfile(
                         UserProfileChangeRequest.Builder().setDisplayName(nombre).build()
                     ).esperar()
-                } catch (_: Exception) {
-                    // Si falla la red no lanzamos error: ya quedó actualizado localmente
-                }
+                } catch (_: Exception) {}
             }
 
             onResult(null)
@@ -187,11 +217,11 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
                 onResult(null)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: FirebaseAuthInvalidCredentialsException) {
+            } catch (_: FirebaseAuthInvalidCredentialsException) {
                 onResult("La contraseña actual es incorrecta")
-            } catch (e: FirebaseAuthWeakPasswordException) {
+            } catch (_: FirebaseAuthWeakPasswordException) {
                 onResult("La nueva contraseña es demasiado débil")
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 onResult("No se pudo cambiar la contraseña. Inténtalo de nuevo.")
             }
         }
@@ -256,11 +286,9 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch {
             try {
-                // 1. Vincular credencial de correo/contraseña a la cuenta existente de Google
                 val credential = EmailAuthProvider.getCredential(email, nueva)
                 user.linkWithCredential(credential).esperar()
 
-                // 2. Actualizar el registro en Room con la contraseña para habilitar login offline
                 val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
                 if (cuentaLocal != null) {
                     SessionAndOfflineAuthManager.guardarCuentaLocal(

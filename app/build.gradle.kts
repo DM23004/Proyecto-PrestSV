@@ -3,6 +3,7 @@ plugins {
     id("com.google.gms.google-services")
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 android {
@@ -17,6 +18,7 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "API_BASE_URL", "\"https://prestsv-api.duckdns.org/api/v1/\"")
     }
 
     buildTypes {
@@ -30,6 +32,7 @@ android {
     buildFeatures {
         viewBinding = true
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -43,7 +46,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.activity.ktx)
 
-    // --- LIBRERÍA NECESARIA PARA 'by viewModels()' EN FRAGMENTS ---
     implementation("androidx.fragment:fragment-ktx:1.8.5")
 
     implementation(libs.androidx.appcompat)
@@ -57,9 +59,16 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.material)
 
-    // Room: Base de datos local y Modelo DAO
+    // Room: Base de datos local real con KSP y Modelo DAO
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+
+    // Retrofit + OkHttp: Consumo de Web Services REST en AWS EC2
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.gson)
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.logging)
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -71,16 +80,15 @@ dependencies {
     implementation("com.hbb20:ccp:2.6.0")
 
     // Google Sign-In SDK
-    implementation("com.google.android.gms:play-services-auth:21.3.0")
+    implementation(libs.play.services.auth)
 
     // Firebase
     implementation(platform("com.google.firebase:firebase-bom:34.19.0"))
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
-    implementation("com.google.firebase:firebase-dataconnect")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.11.0")
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)

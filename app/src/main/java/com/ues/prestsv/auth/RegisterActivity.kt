@@ -29,12 +29,12 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.ues.prestsv.R
 import com.ues.prestsv.dashboard.DashboardActivity
-import com.ues.prestsv.dataconnect.PrestsvConnector
-import com.ues.prestsv.dataconnect.execute
-import com.ues.prestsv.dataconnect.instance
 import com.ues.prestsv.sync.CloudSyncWorker
+import com.ues.prestsv.sync.PrestsvApiClient
+import com.ues.prestsv.sync.RegistroRequest
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import java.util.UUID
 
 class RegisterActivity : AppCompatActivity() {
@@ -74,16 +74,12 @@ class RegisterActivity : AppCompatActivity() {
 
         auth = FirebaseAuth.getInstance()
 
-        // Configuración de Google Sign-In Client
         val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestIdToken(getString(R.string.default_web_client_id))
             .requestEmail()
             .build()
         googleSignInClient = GoogleSignIn.getClient(this, gso)
 
-        // =====================================================
-        // REFERENCIAS
-        // =====================================================
         val tabLogin = findViewById<TextView>(R.id.tabLogin)
         val etNombre = findViewById<EditText>(R.id.etNombreInput)
         val etCorreo = findViewById<EditText>(R.id.etCorreoInput)
@@ -92,19 +88,12 @@ class RegisterActivity : AppCompatActivity() {
         val ivPasswordToggle = findViewById<ImageView>(R.id.ivPasswordToggle)
         val btnGoogle = findViewById<LinearLayout>(R.id.btnGoogle)
 
-        // =====================================================
-        // VOLVER AL LOGIN
-        // =====================================================
         tabLogin.setOnClickListener {
             if (isRegistering) return@setOnClickListener
-
             finish()
             overridePendingTransition(0, 0)
         }
 
-        // =====================================================
-        // REGISTRO
-        // =====================================================
         btnAccionPrincipal.setOnClickListener {
             if (isRegistering) return@setOnClickListener
 
@@ -112,9 +101,6 @@ class RegisterActivity : AppCompatActivity() {
             val email = etCorreo.text.toString().trim().lowercase()
             val password = etContrasena.text.toString()
 
-            // =================================================
-            // VALIDACIONES
-            // =================================================
             if (nombre.isEmpty()) {
                 etNombre.error = "Ingresa tu nombre"
                 etNombre.requestFocus()
@@ -149,7 +135,6 @@ class RegisterActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // Validar límite máximo de 3 cuentas en almacenamiento local
             val cuentasGuardadas = SessionAndOfflineAuthManager.obtenerListaCuentasGuardadas(this)
             val yaExisteEnDispositivo = cuentasGuardadas.any { it.email.equals(email, ignoreCase = true) }
 
@@ -162,15 +147,9 @@ class RegisterActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // =================================================
-            // BLOQUEAR BOTÓN
-            // =================================================
             isRegistering = true
             cambiarEstadoBoton(btnAccionPrincipal, false)
 
-            // =================================================
-            // CREAR CUENTA FIREBASE
-            // =================================================
             auth.createUserWithEmailAndPassword(email, password)
                 .addOnCompleteListener(this) { task ->
                     if (!task.isSuccessful) {
@@ -188,15 +167,11 @@ class RegisterActivity : AppCompatActivity() {
                     actualizarPerfilFirebase(
                         usuario = usuario,
                         nombre = nombre,
-                        email = email,
                         boton = btnAccionPrincipal
                     )
                 }
         }
 
-        // =====================================================
-        // GOOGLE SIGN-IN / REGISTRO
-        // =====================================================
         btnGoogle.setOnClickListener {
             if (isRegistering) return@setOnClickListener
 
@@ -219,9 +194,6 @@ class RegisterActivity : AppCompatActivity() {
             }
         }
 
-        // =====================================================
-        // MOSTRAR / OCULTAR CONTRASEÑA
-        // =====================================================
         ivPasswordToggle.setOnClickListener {
             isPasswordVisible = !isPasswordVisible
 
@@ -234,9 +206,6 @@ class RegisterActivity : AppCompatActivity() {
         }
     }
 
-    // =========================================================
-    // AUTENTICAR CON GOOGLE EN FIREBASE
-    // =========================================================
     private fun autenticarConFirebaseGoogle(idToken: String) {
         val credential = GoogleAuthProvider.getCredential(idToken, null)
         val btnAccionPrincipal = findViewById<Button>(R.id.btnAccionPrincipal)
@@ -246,7 +215,7 @@ class RegisterActivity : AppCompatActivity() {
                 if (task.isSuccessful) {
                     val usuario = auth.currentUser
                     if (usuario != null) {
-                        validarOGuardarGoogleEnDataConnect(usuario, btnAccionPrincipal)
+                        validarOGuardarGoogleEnApiRest(usuario, btnAccionPrincipal)
                     } else {
                         finalizarConError(btnAccionPrincipal, "No se pudo obtener la cuenta de usuario.")
                     }
@@ -259,47 +228,32 @@ class RegisterActivity : AppCompatActivity() {
             }
     }
 
-    // =========================================================
-    // CREAR O VALIDAR USUARIO GOOGLE EN DATA CONNECT Y LOCAL
-    // =========================================================
-    private fun validarOGuardarGoogleEnDataConnect(usuario: FirebaseUser, boton: Button) {
+    private fun validarOGuardarGoogleEnApiRest(usuario: FirebaseUser, boton: Button) {
         lifecycleScope.launch {
             try {
-                val connector = PrestsvConnector.instance
-                val response = connector.getUserByUid.execute(uid = usuario.uid)
-                val userData = response.data.users.firstOrNull()
+                val api = PrestsvApiClient.api
+                val nombreGoogle = usuario.displayName?.ifBlank { null } ?: "Administrador PrestSV"
 
-                val adminId: UUID
-                if (userData == null) {
-                    val nombreGoogle = usuario.displayName?.ifBlank { null } ?: "Administrador PrestSV"
-                    val emailGoogle = usuario.email ?: ""
-
-                    connector.createUser.execute(
-                        uid = usuario.uid,
-                        nombre = nombreGoogle,
-                        email = emailGoogle,
-                        rol = "ADMIN",
-                        preferenciaTema = false,
-                        notificacionesActivas = true
-                    )
-
-                    val newResponse = connector.getUserByUid.execute(uid = usuario.uid)
-                    val newUser = newResponse.data.users.firstOrNull()
-                        ?: throw IllegalStateException("Error al sincronizar el nuevo usuario registrado.")
-
-                    adminId = newUser.id
-                } else {
-                    val rol = userData.rol.trim().uppercase()
-                    if (rol != "ADMIN") {
-                        auth.signOut()
-                        finalizarConError(boton, "No tienes permisos para acceder a este sistema.")
-                        return@launch
+                val userData = try {
+                    api.getMe()
+                } catch (e: HttpException) {
+                    if (e.code() == 403 || e.code() == 404) {
+                        api.registrarUsuario(RegistroRequest(nombre = nombreGoogle))
+                    } else {
+                        throw e
                     }
-                    adminId = userData.id
                 }
 
-                val emailFinal = usuario.email ?: ""
-                val nombreFinal = usuario.displayName?.ifBlank { null } ?: userData?.nombre ?: "Administrador PrestSV"
+                val rol = userData.rol.trim().uppercase()
+                if (rol != "ADMIN") {
+                    auth.signOut()
+                    finalizarConError(boton, "No tienes permisos para acceder a este sistema.")
+                    return@launch
+                }
+
+                val adminId = UUID.fromString(userData.id)
+                val emailFinal = usuario.email ?: userData.email
+                val nombreFinal = usuario.displayName?.ifBlank { null } ?: userData.nombre
 
                 SessionAndOfflineAuthManager.guardarCuentaLocal(
                     context = this@RegisterActivity,
@@ -319,7 +273,7 @@ class RegisterActivity : AppCompatActivity() {
                 abrirDashboard()
 
             } catch (e: Exception) {
-                Log.e("RegisterActivity", "Error al procesar registro Google en Data Connect", e)
+                Log.e("RegisterActivity", "Error al procesar registro Google en API REST", e)
                 auth.signOut()
                 finalizarConError(
                     boton,
@@ -337,13 +291,9 @@ class RegisterActivity : AppCompatActivity() {
         finish()
     }
 
-    // =========================================================
-    // ACTUALIZAR PERFIL FIREBASE
-    // =========================================================
     private fun actualizarPerfilFirebase(
         usuario: FirebaseUser,
         nombre: String,
-        email: String,
         boton: Button
     ) {
         val profileUpdates = UserProfileChangeRequest.Builder()
@@ -352,40 +302,23 @@ class RegisterActivity : AppCompatActivity() {
 
         usuario.updateProfile(profileUpdates)
             .addOnCompleteListener {
-                crearUsuarioEnDataConnect(
+                crearUsuarioEnApiRest(
                     usuario = usuario,
                     nombre = nombre,
-                    email = email,
                     boton = boton
                 )
             }
     }
 
-    // =========================================================
-    // CREAR USER EN FIREBASE DATA CONNECT (EMAIL/PASSWORD)
-    // =========================================================
-    private fun crearUsuarioEnDataConnect(
+    private fun crearUsuarioEnApiRest(
         usuario: FirebaseUser,
         nombre: String,
-        email: String,
         boton: Button
     ) {
-        val firebaseUid = usuario.uid
-
         lifecycleScope.launch {
             try {
-                val connector = PrestsvConnector.instance
+                PrestsvApiClient.api.registrarUsuario(RegistroRequest(nombre = nombre))
 
-                connector.createUser.execute(
-                    uid = firebaseUid,
-                    nombre = nombre,
-                    email = email,
-                    rol = "ADMIN",
-                    preferenciaTema = false,
-                    notificacionesActivas = true
-                )
-
-                // Correo de verificación
                 usuario.sendEmailVerification()
                     .addOnCompleteListener { verificationTask ->
                         habilitarRegistro(boton)
@@ -410,15 +343,12 @@ class RegisterActivity : AppCompatActivity() {
                     }
 
             } catch (e: Exception) {
-                e.printStackTrace()
+                Log.e("RegisterActivity", "Error registrando usuario en API REST", e)
                 eliminarCuentaFirebasePorError(boton)
             }
         }
     }
 
-    // =========================================================
-    // VALIDAR CONTRASEÑA
-    // =========================================================
     private fun esPasswordSegura(password: String): Boolean {
         if (password.length < 8) return false
 
@@ -430,9 +360,6 @@ class RegisterActivity : AppCompatActivity() {
         return tieneMayuscula && tieneMinuscula && tieneNumero && tieneEspecial
     }
 
-    // =========================================================
-    // ELIMINAR CUENTA FIREBASE SI DATA CONNECT FALLA
-    // =========================================================
     private fun eliminarCuentaFirebasePorError(boton: Button) {
         val usuario = auth.currentUser
 
@@ -444,13 +371,10 @@ class RegisterActivity : AppCompatActivity() {
         usuario.delete()
             .addOnCompleteListener {
                 auth.signOut()
-                finalizarConError(boton, "No fue posible completar el registro. Inténtalo nuevamente.")
+                finalizarConError(boton, "No fue posible completar el registro en el servidor. Inténtalo nuevamente.")
             }
     }
 
-    // =========================================================
-    // ERRORES FIREBASE AUTH
-    // =========================================================
     private fun mostrarErrorRegistro(exception: Exception?) {
         val mensaje = when (exception) {
             is FirebaseAuthUserCollisionException ->
@@ -469,25 +393,16 @@ class RegisterActivity : AppCompatActivity() {
         Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show()
     }
 
-    // =========================================================
-    // FINALIZAR CON ERROR
-    // =========================================================
     private fun finalizarConError(boton: Button, mensaje: String) {
         habilitarRegistro(boton)
         Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show()
     }
 
-    // =========================================================
-    // HABILITAR REGISTRO
-    // =========================================================
     private fun habilitarRegistro(boton: Button) {
         isRegistering = false
         cambiarEstadoBoton(boton, true)
     }
 
-    // =========================================================
-    // ESTADO BOTÓN
-    // =========================================================
     private fun cambiarEstadoBoton(boton: Button, habilitado: Boolean) {
         boton.isEnabled = habilitado
         boton.alpha = if (habilitado) 1f else 0.6f

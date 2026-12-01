@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import java.security.MessageDigest
 import java.util.UUID
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 object SessionAndOfflineAuthManager {
 
@@ -16,6 +18,10 @@ object SessionAndOfflineAuthManager {
     private const val KEY_ACTIVE_ROL = "active_rol"
     private const val KEY_LAST_SAVED_EMAIL = "last_saved_email"
     private const val KEY_REMEMBER_CHECKED = "remember_credentials_checked"
+
+    private const val PBKDF2_ITERATIONS = 12000
+    private const val KEY_LENGTH_BITS = 256
+    private const val PEPPER = "PrestSV_DAM235_UES_SecKey_2026"
 
     var isSessionActiveInRam: Boolean = false
 
@@ -103,12 +109,21 @@ object SessionAndOfflineAuthManager {
 
         if (recordarEnDispositivo) {
             editor.putString(KEY_LAST_SAVED_EMAIL, emailLimpio)
-            OfflineSyncDatabase.getInstance(context).usuarioDao().guardarUsuario(
+            val db = OfflineSyncDatabase.getInstance(context)
+            val existente = db.usuarioDao().obtenerPorEmail(emailLimpio)
+
+            val hashSeguro = when {
+                passwordPlain.isNotBlank() -> hashConSal(passwordPlain, emailLimpio, uid)
+                existente != null && existente.passwordHash.isNotBlank() -> existente.passwordHash
+                else -> "GOOGLE_OAUTH_NO_OFFLINE_PASS"
+            }
+
+            db.usuarioDao().guardarUsuario(
                 UsuarioLocalEntity(
                     email = emailLimpio,
                     uid = uid,
                     adminId = adminId.toString(),
-                    passwordHash = sha256(passwordPlain),
+                    passwordHash = hashSeguro,
                     nombre = nombre,
                     rol = rol
                 )
@@ -134,11 +149,31 @@ object SessionAndOfflineAuthManager {
     fun isRecordarActivo(context: Context): Boolean = recordarCredencialesActivo(context)
 
     fun validarLoginOffline(context: Context, email: String, passwordPlain: String): OfflineAccount? {
+        if (passwordPlain.isBlank()) return null
         val emailLimpio = email.trim().lowercase()
         val db = OfflineSyncDatabase.getInstance(context)
         val userLocal = db.usuarioDao().obtenerPorEmail(emailLimpio) ?: return null
 
-        if (userLocal.passwordHash == sha256(passwordPlain)) {
+        if (userLocal.passwordHash == "GOOGLE_OAUTH_NO_OFFLINE_PASS") {
+            return null
+        }
+
+        val hashEsperadoSalted = hashConSal(passwordPlain, emailLimpio, userLocal.uid)
+        val coincideSalted = MessageDigest.isEqual(
+            userLocal.passwordHash.toByteArray(Charsets.UTF_8),
+            hashEsperadoSalted.toByteArray(Charsets.UTF_8)
+        )
+
+        // Retrocompatibilidad con hashes SHA-256 previos (migra automáticamente a PBKDF2 con sal)
+        val coincideLegacy = !coincideSalted && MessageDigest.isEqual(
+            userLocal.passwordHash.toByteArray(Charsets.UTF_8),
+            sha256Legacy(passwordPlain).toByteArray(Charsets.UTF_8)
+        )
+
+        if (coincideSalted || coincideLegacy) {
+            if (coincideLegacy) {
+                db.usuarioDao().guardarUsuario(userLocal.copy(passwordHash = hashEsperadoSalted))
+            }
             return try {
                 val adminUuid = UUID.fromString(userLocal.adminId)
                 val cuenta = OfflineAccount(
@@ -185,8 +220,20 @@ object SessionAndOfflineAuthManager {
         } catch (_: Exception) {}
     }
 
-    private fun sha256(input: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+    private fun hashConSal(passwordPlain: String, email: String, uid: String): String {
+        return try {
+            val saltBytes = "$email:$uid:$PEPPER".toByteArray(Charsets.UTF_8)
+            val spec = PBEKeySpec(passwordPlain.toCharArray(), saltBytes, PBKDF2_ITERATIONS, KEY_LENGTH_BITS)
+            val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val hash = skf.generateSecret(spec).encoded
+            "pbkdf2_v1$" + hash.joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            sha256Legacy("$email:$uid:$passwordPlain:$PEPPER")
+        }
+    }
+
+    private fun sha256Legacy(input: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
@@ -198,5 +245,10 @@ object SessionAndOfflineAuthManager {
     fun obtenerRutaFotoLocal(context: Context, email: String): String? {
         val prefs = context.getSharedPreferences(PREFS_AUTH, Context.MODE_PRIVATE)
         return prefs.getString("foto_perfil_${email.trim().lowercase()}", null)
+    }
+
+    fun eliminarRutaFotoLocal(context: Context, email: String) {
+        val prefs = context.getSharedPreferences(PREFS_AUTH, Context.MODE_PRIVATE)
+        prefs.edit().remove("foto_perfil_${email.trim().lowercase()}").apply()
     }
 }

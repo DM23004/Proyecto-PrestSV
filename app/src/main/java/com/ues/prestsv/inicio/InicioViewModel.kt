@@ -6,12 +6,12 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
-import com.ues.prestsv.dataconnect.*
 import com.ues.prestsv.prestamos.ClientePrestamosGrupo
 import com.ues.prestsv.prestamos.PrestamoItem
 import com.ues.prestsv.sync.OfflineSyncDatabase
 import com.ues.prestsv.sync.PendingClienteLocal
 import com.ues.prestsv.sync.PendingPrestamoLocal
+import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
@@ -27,7 +27,7 @@ class InicioViewModel(app: Application) : AndroidViewModel(app) {
     val uiState: LiveData<InicioUiState> get() = _uiState
 
     private val auth = FirebaseAuth.getInstance()
-    private val connector = PrestsvConnector.instance
+    private val api = PrestsvApiClient.api
     private val offlineDb = OfflineSyncDatabase.getInstance(app)
 
     private var todosLosPrestamosRaw: MutableList<PrestamoItem> = mutableListOf()
@@ -71,78 +71,72 @@ class InicioViewModel(app: Application) : AndroidViewModel(app) {
                 yaCargoInicialmente = true
             }
 
-            // 2. ACTUALIZACIÓN EN SEGUNDO PLANO DE LA NUBE
+            // 2. ACTUALIZACIÓN EN SEGUNDO PLANO DESDE LA API REST EN EC2
             try {
                 if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
-                    val userQuery = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-                    val usuarioDb = userQuery.data.users.firstOrNull()
+                    val usuarioDb = api.getMe()
+                    val activeAdminIdStr = usuarioDb.id
 
-                    if (usuarioDb != null) {
-                        val activeAdminIdStr = usuarioDb.id.toString()
+                    // Clientes
+                    val clientesRemotos = api.getClientes()
 
-                        // Clientes
-                        val clientesRes = connector.getClientesByAdmin.ref(adminId = usuarioDb.id).execute()
-                        val clientesRemotos = clientesRes.data.clientes
-
-                        offlineDb.guardarSnapshotClientes(
-                            clientesRemotos.map { c ->
-                                PendingClienteLocal(
-                                    localId = c.id.toString(),
-                                    adminId = activeAdminIdStr,
-                                    nombreCompleto = c.nombreCompleto,
-                                    dui = c.dui,
-                                    telefono = c.telefono,
-                                    direccion = c.direccion,
-                                    estadoGeneral = c.estadoGeneral
-                                )
-                            }
-                        )
-
-                        val clientesInactivosIds = clientesRemotos
-                            .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
-                            .map { it.id.toString() }
-                            .toSet()
-
-                        // Préstamos
-                        val prestamosResponse = connector.getPrestamosDashboard.ref(adminId = usuarioDb.id).execute()
-                        val prestamosRemotos = prestamosResponse.data.prestamos
-
-                        val snapshotPrestamos = prestamosRemotos.map { p ->
-                            val fechaMillis = try {
-                                p.fechaInicio.toDate().time
-                            } catch (_: Exception) {
-                                System.currentTimeMillis()
-                            }
-                            PendingPrestamoLocal(
-                                localId = p.id.toString(),
+                    offlineDb.guardarSnapshotClientes(
+                        clientesRemotos.map { c ->
+                            PendingClienteLocal(
+                                localId = c.id,
                                 adminId = activeAdminIdStr,
-                                clienteId = p.cliente.id.toString(),
-                                clienteNombre = p.cliente.nombreCompleto,
-                                clienteDui = p.cliente.dui,
-                                clienteTelefono = p.cliente.telefono,
-                                montoPrestado = p.montoPrestado,
-                                tasaInteres = p.tasaInteres,
-                                montoTotal = p.montoTotal,
-                                saldoPendiente = p.saldoPendiente,
-                                plazoMeses = p.plazoMeses,
-                                fechaInicioMillis = fechaMillis,
-                                diaPagoMensual = p.diaPagoMensual,
-                                estado = p.estado,
-                                cuotasPagadas = p.cuotasPagadas ?: 0,
-                                cargoMoraFijo = p.cargoMoraFijo ?: 0.0
+                                nombreCompleto = c.nombreCompleto,
+                                dui = c.dui,
+                                telefono = c.telefono,
+                                direccion = c.direccion,
+                                estadoGeneral = c.estadoGeneral
                             )
                         }
-                        offlineDb.guardarSnapshotPrestamos(snapshotPrestamos)
+                    )
 
-                        val pendientesPrestamos = offlineDb.prestamoDao().obtenerPrestamosPorAdmin(activeAdminIdStr)
-                        val todosCombinados = (pendientesPrestamos + snapshotPrestamos)
-                            .distinctBy { it.localId }
-                            .filter { it.clienteId !in clientesInactivosIds }
+                    val clientesInactivosIds = clientesRemotos
+                        .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
+                        .map { it.id }
+                        .toSet()
 
-                        procesarYRenderizarPrestamos(todosCombinados, activeAdminIdStr)
-                        yaCargoInicialmente = true
-                        return@launch
+                    // Préstamos
+                    val prestamosRemotos = api.getPrestamos()
+
+                    val snapshotPrestamos = prestamosRemotos.map { p ->
+                        val fechaMillis = try {
+                            p.fechaInicioDate().time
+                        } catch (_: Exception) {
+                            System.currentTimeMillis()
+                        }
+                        PendingPrestamoLocal(
+                            localId = p.id,
+                            adminId = activeAdminIdStr,
+                            clienteId = p.cliente.id,
+                            clienteNombre = p.cliente.nombreCompleto,
+                            clienteDui = p.cliente.dui,
+                            clienteTelefono = p.cliente.telefono,
+                            montoPrestado = p.montoPrestado,
+                            tasaInteres = p.tasaInteres,
+                            montoTotal = p.montoTotal,
+                            saldoPendiente = p.saldoPendiente,
+                            plazoMeses = p.plazoMeses,
+                            fechaInicioMillis = fechaMillis,
+                            diaPagoMensual = p.diaPagoMensual,
+                            estado = p.estado,
+                            cuotasPagadas = p.cuotasPagadas,
+                            cargoMoraFijo = p.cargoMoraFijo
+                        )
                     }
+                    offlineDb.guardarSnapshotPrestamos(snapshotPrestamos)
+
+                    val pendientesPrestamos = offlineDb.prestamoDao().obtenerPrestamosPorAdmin(activeAdminIdStr)
+                    val todosCombinados = (pendientesPrestamos + snapshotPrestamos)
+                        .distinctBy { it.localId }
+                        .filter { it.clienteId !in clientesInactivosIds }
+
+                    procesarYRenderizarPrestamos(todosCombinados, activeAdminIdStr)
+                    yaCargoInicialmente = true
+                    return@launch
                 }
             } catch (_: Exception) {}
 
@@ -241,7 +235,6 @@ class InicioViewModel(app: Application) : AndroidViewModel(app) {
         val pctAlDia = if (total > 0) (conteoAlDia * 100) / total else 0
         val pctMora = if (total > 0) (conteoMora * 100) / total else 0
 
-        // Consolidación de datos de paginación y emisión única de estado
         val gruposOrdenados = agruparPrestamosPorCliente()
         val totalGrupos = gruposOrdenados.size
         val totalPaginas = ceil(totalGrupos.toDouble() / itemsPorPagina).toInt().coerceAtLeast(1)

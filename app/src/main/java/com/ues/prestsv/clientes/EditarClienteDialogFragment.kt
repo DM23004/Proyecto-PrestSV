@@ -18,20 +18,17 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
-import com.google.firebase.dataconnect.OptionalVariable
 import com.hbb20.CountryCodePicker
 import com.ues.prestsv.R
-import com.ues.prestsv.dataconnect.PrestsvConnector
-import com.ues.prestsv.dataconnect.UpdateClienteMutation
-import com.ues.prestsv.dataconnect.execute
-import com.ues.prestsv.dataconnect.instance
-import com.ues.prestsv.dataconnect.ref
+import com.ues.prestsv.sync.ClienteRequest
 import com.ues.prestsv.sync.CloudSyncWorker
 import com.ues.prestsv.sync.OfflineSyncDatabase
 import com.ues.prestsv.sync.PendingClienteLocal
+import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 class EditarClienteDialogFragment : DialogFragment() {
 
@@ -45,7 +42,7 @@ class EditarClienteDialogFragment : DialogFragment() {
     private lateinit var btnGuardar: MaterialButton
     private lateinit var btnInactivar: MaterialButton
 
-    private lateinit var connector: PrestsvConnector
+    private val api = PrestsvApiClient.api
 
     private var clienteId: String = ""
     private var duiOriginal: String = ""
@@ -87,8 +84,6 @@ class EditarClienteDialogFragment : DialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-
-        connector = PrestsvConnector.instance
 
         inicializarVistas(view)
         cargarDatosExistentes()
@@ -175,9 +170,7 @@ class EditarClienteDialogFragment : DialogFragment() {
 
                 if (!tieneActivos && SessionAndOfflineAuthManager.hayInternet(ctx)) {
                     try {
-                        val uuid = UUID.fromString(clienteId)
-                        val response = connector.getPrestamosByCliente.ref(clienteId = uuid).execute()
-                        val prestamos = response.data.prestamos
+                        val prestamos = api.getPrestamosByCliente(clienteId)
                         tieneActivos = prestamos.any { p ->
                             p.estado.uppercase() != "FINALIZADO" && p.saldoPendiente > 0.0
                         }
@@ -261,7 +254,7 @@ class EditarClienteDialogFragment : DialogFragment() {
     }
 
     private fun procesarGuardado(nuevoEstado: String?) {
-        val ctx = requireContext()
+        val appCtx = requireContext().applicationContext
         val nombre = etNombreCompleto.text?.toString()?.trim().orEmpty()
         val dui = etDui.text?.toString()?.trim().orEmpty()
         val telefonoInput = etTelefono.text?.toString()?.trim().orEmpty()
@@ -284,52 +277,58 @@ class EditarClienteDialogFragment : DialogFragment() {
         }
 
         if (tienePrestamoActivo && estado.equals("Inactivo", ignoreCase = true)) {
-            Toast.makeText(ctx, "No se puede inactivar un cliente con préstamos vigentes", Toast.LENGTH_LONG).show()
+            Toast.makeText(appCtx, "No se puede inactivar un cliente con préstamos vigentes", Toast.LENGTH_LONG).show()
             return
         }
 
         val telefonoCompleto = ccp.fullNumberWithPlus
-        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(appCtx)
         val adminIdStr = cuentaLocal?.adminId?.toString().orEmpty()
 
         btnGuardar.isEnabled = false
         btnInactivar.isEnabled = false
 
-        // Guardar cambios localmente en la cola de sincronización
-        val offlineDb = OfflineSyncDatabase.getInstance(ctx)
-        offlineDb.insertarClientePendiente(
-            PendingClienteLocal(
-                localId = clienteId,
-                adminId = adminIdStr,
-                nombreCompleto = nombre,
-                dui = dui,
-                telefono = telefonoCompleto,
-                direccion = direccion.ifEmpty { null },
-                estadoGeneral = estado
-            )
+        val offlineDb = OfflineSyncDatabase.getInstance(appCtx)
+        val actualizado = PendingClienteLocal(
+            localId = clienteId,
+            adminId = adminIdStr,
+            nombreCompleto = nombre,
+            dui = dui,
+            telefono = telefonoCompleto,
+            direccion = direccion.ifEmpty { null },
+            estadoGeneral = estado
         )
 
-        // Intento de envío en línea
-        if (SessionAndOfflineAuthManager.hayInternet(ctx)) {
-            viewLifecycleOwner.lifecycleScope.launch {
+        // 1. Guardar cambios localmente en Room y reflejar en el snapshot
+        offlineDb.insertarClientePendiente(actualizado)
+        val snapActual = offlineDb.obtenerSnapshotClientes(adminIdStr).map {
+            if (it.localId == clienteId) actualizado else it
+        }
+        if (snapActual.isNotEmpty()) {
+            offlineDb.guardarSnapshotClientes(snapActual)
+        }
+
+        // 2. Intento de envío en línea a la API REST en EC2
+        if (SessionAndOfflineAuthManager.hayInternet(appCtx)) {
+            CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val variables = UpdateClienteMutation.Variables(
-                        id = UUID.fromString(clienteId),
-                        nombreCompleto = nombre,
-                        dui = dui,
-                        telefono = telefonoCompleto,
-                        direccion = OptionalVariable.Value(direccion.ifEmpty { null }),
-                        estadoGeneral = estado
+                    api.putCliente(
+                        id = clienteId,
+                        body = ClienteRequest(
+                            nombreCompleto = nombre,
+                            dui = dui,
+                            telefono = telefonoCompleto,
+                            direccion = direccion.ifEmpty { null },
+                            estadoGeneral = estado
+                        )
                     )
-                    connector.updateCliente.ref(variables).execute()
                     offlineDb.eliminarClienteSincronizado(clienteId)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                    CloudSyncWorker.encolarSincronizacionInmediata(ctx)
+                } catch (_: Exception) {
+                    CloudSyncWorker.encolarSincronizacionInmediata(appCtx)
                 }
             }
         } else {
-            CloudSyncWorker.encolarSincronizacionInmediata(ctx)
+            CloudSyncWorker.encolarSincronizacionInmediata(appCtx)
         }
 
         val mensaje = if (nuevoEstado == "Inactivo") "Cliente inactivado correctamente" else "Cliente actualizado correctamente"

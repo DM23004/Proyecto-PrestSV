@@ -2,6 +2,7 @@ package com.ues.prestsv.sync
 
 import android.content.Context
 import android.util.Log
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -9,54 +10,153 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.dataconnect.OptionalVariable
-import com.ues.prestsv.dataconnect.*
-import java.util.Date
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
-import kotlin.math.abs
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
+
+object SyncStatus {
+    private val _motivo = MutableStateFlow<String?>(null)
+    val motivo: StateFlow<String?> = _motivo.asStateFlow()
+
+    fun set(texto: String?) {
+        _motivo.value = texto
+    }
+}
+
+private object SyncGate {
+    val corriendo = AtomicBoolean(false)
+    val otraPasada = AtomicBoolean(false)
+}
 
 class CloudSyncWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
+    private var ultimoError: String? = null
+    private var bloqueadoPorSesion = false
+
     override suspend fun doWork(): Result {
-        if (!SessionAndOfflineAuthManager.hayInternet(applicationContext)) {
+        if (!SyncGate.corriendo.compareAndSet(false, true)) {
+            return Result.retry()
+        }
+        return try {
+            val resultado = ejecutar()
+            val db = OfflineSyncDatabase.getInstance(applicationContext)
+            if (resultado == Result.success() &&
+                !bloqueadoPorSesion &&
+                SyncGate.otraPasada.get() &&
+                db.contarTotalPendientes() > 0
+            ) {
+                Result.retry()
+            } else {
+                resultado
+            }
+        } finally {
+            SyncGate.corriendo.set(false)
+        }
+    }
+
+    private suspend fun ejecutar(): Result {
+        val ctx = applicationContext
+        val db = OfflineSyncDatabase.getInstance(ctx)
+
+        if (db.contarTotalPendientes() == 0) {
+            SyncStatus.set(null)
+            db.actualizarContadorFlow()
+            return Result.success()
+        }
+
+        if (!SessionAndOfflineAuthManager.hayInternet(ctx)) {
+            SyncStatus.set("Sin conexión a internet validada")
             return Result.retry()
         }
 
-        val currentUser = FirebaseAuth.getInstance().currentUser ?: return Result.success()
-        val db = OfflineSyncDatabase.getInstance(applicationContext)
-        val connector = PrestsvConnector.instance
+        val currentUser = FirebaseAuth.getInstance().currentUser
+        if (currentUser == null) {
+            bloqueadoPorSesion = true
+            SyncStatus.set("No hay sesión de la nube. Inicia sesión con internet para subir los pendientes.")
+            Log.w(TAG, "Pendientes sin subir: FirebaseAuth.currentUser es null (sesión local/offline)")
+            return Result.success()
+        }
+
+        val api = PrestsvApiClient.api
 
         return try {
-            val userRes = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-            val userDb = userRes.data.users.firstOrNull() ?: return Result.success()
-            val adminUuid = userDb.id
-            val adminStr = adminUuid.toString()
+            val userDb = try {
+                api.getMe()
+            } catch (e: Exception) {
+                // Si el usuario está en Firebase pero aún no en PostgreSQL de EC2, lo auto-registramos
+                val nombreFallback = currentUser.displayName?.takeIf { it.isNotBlank() }
+                    ?: SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)?.nombre
+                    ?: "Administrador"
+                api.registrarUsuario(RegistroRequest(nombre = nombreFallback))
+            }
 
-            var fallos: Int
+            val adminUuid = UUID.fromString(userDb.id)
+            val adminStr = userDb.id
+
+            val cuentaActiva = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+            val cuentaNoCoincide = cuentaActiva != null && cuentaActiva.adminId != adminUuid
+
             var pasadas = 0
-
+            var fallos: Int
+            var huboProgreso: Boolean
             do {
-                fallos = sincronizarUnaPasada(db, connector, adminUuid, adminStr)
+                SyncGate.otraPasada.set(false)
+                val antes = db.contarTotalPendientes()
+                fallos = sincronizarUnaPasada(db, api, adminStr)
+                val despues = db.contarTotalPendientes()
+                huboProgreso = despues < antes
                 pasadas++
-            } while (fallos == 0 && db.contarTotalPendientes() > 0 && pasadas < MAX_PASADAS)
+            } while (fallos == 0 && db.contarTotalPendientes() > 0 &&
+                (huboProgreso || SyncGate.otraPasada.get()) && pasadas < MAX_PASADAS
+            )
 
             db.actualizarContadorFlow()
-            if (fallos > 0) Result.retry() else Result.success()
+            val quedan = db.contarTotalPendientes()
+
+            when {
+                quedan == 0 -> {
+                    SyncStatus.set(null)
+                    Result.success()
+                }
+                fallos > 0 -> {
+                    SyncStatus.set("Error al subir: ${ultimoError ?: "desconocido"}")
+                    Result.retry()
+                }
+                cuentaNoCoincide -> {
+                    bloqueadoPorSesion = true
+                    SyncStatus.set("La cuenta activa del teléfono no coincide con la sesión de la nube.")
+                    Result.success()
+                }
+                else -> {
+                    SyncStatus.set("Quedan $quedan registro(s) esperando a otros datos; se reintentará.")
+                    Result.retry()
+                }
+            }
         } catch (e: Exception) {
-            Log.e(TAG, "Error general de sincronización", e)
+            if (e is CancellationException) throw e
+            Log.e(TAG, "Error general de sincronización con API REST", e)
+            SyncStatus.set("Error de conexión con servidor EC2: ${e.message ?: e.javaClass.simpleName}")
             Result.retry()
         }
     }
 
+    private fun registrarError(e: Exception, contexto: String) {
+        if (e is CancellationException) throw e
+        ultimoError = "$contexto: ${e.message ?: e.javaClass.simpleName}"
+        Log.e(TAG, "Fallo $contexto", e)
+    }
+
     private suspend fun sincronizarUnaPasada(
         db: OfflineSyncDatabase,
-        connector: PrestsvConnector,
-        adminUuid: UUID,
+        api: PrestsvApiService,
         adminStr: String
     ): Int {
         var fallos = 0
@@ -66,60 +166,23 @@ class CloudSyncWorker(
             it.adminId.equals(adminStr, ignoreCase = true)
         }
 
-        if (clientesPend.isNotEmpty()) {
-            val clientesRemotos = try {
-                connector.getClientesByAdmin.ref(adminId = adminUuid).execute().data.clientes
+        for (c in clientesPend) {
+            try {
+                val res = api.putCliente(
+                    id = c.localId,
+                    body = ClienteRequest(
+                        nombreCompleto = c.nombreCompleto,
+                        dui = c.dui,
+                        telefono = c.telefono,
+                        direccion = c.direccion?.takeIf { it.isNotBlank() },
+                        estadoGeneral = c.estadoGeneral
+                    )
+                )
+                db.actualizarClienteIdEnDependencias(c.localId, res.id)
+                db.eliminarClienteSincronizado(c.localId)
             } catch (e: Exception) {
-                Log.e(TAG, "No se pudo leer clientes remotos", e)
-                return clientesPend.size
-            }
-
-            for (c in clientesPend) {
-                try {
-                    val duiLimpio = c.dui.replace("-", "").trim()
-                    val existente = clientesRemotos.firstOrNull {
-                        it.dui.replace("-", "").trim() == duiLimpio
-                    }
-
-                    val dirOpt = if (!c.direccion.isNullOrBlank()) {
-                        OptionalVariable.Value(c.direccion)
-                    } else {
-                        OptionalVariable.Undefined
-                    }
-
-                    val cloudId = if (existente != null) {
-                        try {
-                            val updateVars = UpdateClienteMutation.Variables(
-                                id = existente.id,
-                                nombreCompleto = c.nombreCompleto,
-                                dui = c.dui,
-                                telefono = c.telefono,
-                                direccion = dirOpt,
-                                estadoGeneral = c.estadoGeneral
-                            )
-                            connector.updateCliente.ref(updateVars).execute()
-                        } catch (e: Exception) {
-                            Log.w(TAG, "No se pudo actualizar cliente ${existente.id}, se asociará ID remoto", e)
-                        }
-                        existente.id.toString()
-                    } else {
-                        val createVars = CreateClienteMutation.Variables(
-                            adminId = adminUuid,
-                            nombreCompleto = c.nombreCompleto,
-                            dui = c.dui,
-                            telefono = c.telefono,
-                            direccion = dirOpt,
-                            estadoGeneral = c.estadoGeneral
-                        )
-                        connector.createCliente.ref(createVars).execute().data.cliente_insert.id.toString()
-                    }
-
-                    db.actualizarClienteIdEnDependencias(c.localId, cloudId)
-                    db.eliminarClienteSincronizado(c.localId)
-                } catch (e: Exception) {
-                    fallos++
-                    Log.e(TAG, "Fallo subiendo cliente ${c.localId}: ${e.message}", e)
-                }
+                fallos++
+                registrarError(e, "subir cliente ${c.nombreCompleto}")
             }
         }
 
@@ -128,47 +191,29 @@ class CloudSyncWorker(
             it.adminId.equals(adminStr, ignoreCase = true)
         }
 
-        if (prestamosPend.isNotEmpty()) {
-            val prestamosRemotos = try {
-                connector.getPrestamosDashboard.ref(adminId = adminUuid).execute().data.prestamos
+        for (p in prestamosPend) {
+            try {
+                val res = api.putPrestamo(
+                    id = p.localId,
+                    body = PrestamoRequest(
+                        clienteId = p.clienteId,
+                        montoPrestado = p.montoPrestado,
+                        tasaInteres = p.tasaInteres,
+                        montoTotal = p.montoTotal,
+                        saldoPendiente = p.saldoPendiente,
+                        plazoMeses = p.plazoMeses,
+                        fechaInicio = IsoDateHelper.format(p.fechaInicioMillis),
+                        diaPagoMensual = p.diaPagoMensual,
+                        estado = p.estado,
+                        cuotasPagadas = p.cuotasPagadas,
+                        cargoMoraFijo = p.cargoMoraFijo
+                    )
+                )
+                db.actualizarPrestamoIdEnPagos(p.localId, res.id)
+                db.eliminarPrestamoSincronizado(p.localId)
             } catch (e: Exception) {
-                Log.e(TAG, "No se pudo leer préstamos remotos", e)
-                return fallos + prestamosPend.size
-            }
-
-            for (p in prestamosPend) {
-                try {
-                    val existente = prestamosRemotos.firstOrNull { r ->
-                        r.cliente.id.toString() == p.clienteId &&
-                                abs(r.montoPrestado - p.montoPrestado) < 0.01 &&
-                                r.plazoMeses == p.plazoMeses &&
-                                abs(r.fechaInicio.toDate().time - p.fechaInicioMillis) < TOLERANCIA_MS
-                    }
-
-                    val cloudId = existente?.id?.toString() ?: run {
-                        val vars = CreatePrestamoMutation.Variables(
-                            adminId = adminUuid,
-                            clienteId = UUID.fromString(p.clienteId),
-                            montoPrestado = p.montoPrestado,
-                            tasaInteres = p.tasaInteres,
-                            montoTotal = p.montoTotal,
-                            saldoPendiente = p.saldoPendiente,
-                            plazoMeses = p.plazoMeses,
-                            fechaInicio = Timestamp(Date(p.fechaInicioMillis)),
-                            diaPagoMensual = p.diaPagoMensual,
-                            estado = p.estado,
-                            cuotasPagadas = OptionalVariable.Value(p.cuotasPagadas),
-                            cargoMoraFijo = OptionalVariable.Value(p.cargoMoraFijo)
-                        )
-                        connector.createPrestamo.ref(vars).execute().data.prestamo_insert.id.toString()
-                    }
-
-                    db.actualizarPrestamoIdEnPagos(p.localId, cloudId)
-                    db.eliminarPrestamoSincronizado(p.localId)
-                } catch (e: Exception) {
-                    fallos++
-                    Log.e(TAG, "Fallo subiendo préstamo ${p.localId}: ${e.message}", e)
-                }
+                fallos++
+                registrarError(e, "subir préstamo de ${p.clienteNombre}")
             }
         }
 
@@ -178,63 +223,29 @@ class CloudSyncWorker(
         }.sortedBy { it.fechaPagoMillis }
 
         if (pagosPend.isNotEmpty()) {
-            val idsPrestamosRemotos = try {
-                connector.getPrestamosDashboard.ref(adminId = adminUuid).execute()
-                    .data.prestamos.map { it.id.toString() }.toSet()
-            } catch (e: Exception) {
-                Log.e(TAG, "No se pudo leer préstamos para validar pagos", e)
-                return fallos + pagosPend.size
-            }
+            val idsPrestamosEnCola = db.obtenerPrestamosPendientes(null).map { it.localId }.toSet()
 
             for (pago in pagosPend) {
                 try {
-                    if (pago.prestamoId !in idsPrestamosRemotos) {
-                        val sigueEnCola = db.obtenerPrestamosPendientes(adminStr)
-                            .any { it.localId == pago.prestamoId }
-                        if (sigueEnCola) continue
-                        Log.w(TAG, "Pago huérfano ${pago.localId}: eliminando de la cola local")
-                        db.eliminarPagoSincronizado(pago.localId)
-                        continue
-                    }
+                    if (pago.prestamoId in idsPrestamosEnCola) continue // espera a que suba su préstamo
 
-                    val prestamoUuid = UUID.fromString(pago.prestamoId)
-
-                    val historialRemoto = connector.getHistorialPagos
-                        .ref(prestamoId = prestamoUuid).execute().data.pagos
-
-                    val yaSubido = historialRemoto.any { r ->
-                        abs(r.montoPagado - pago.montoPagado) < 0.01 &&
-                                r.tipoPago.equals(pago.tipoPago, ignoreCase = true) &&
-                                abs(r.fechaPago.toDate().time - pago.fechaPagoMillis) < TOLERANCIA_MS
-                    }
-
-                    if (!yaSubido) {
-                        connector.registrarPago.ref(
-                            RegistrarPagoMutation.Variables(
-                                adminId = adminUuid,
-                                prestamoId = prestamoUuid,
-                                clienteId = UUID.fromString(pago.clienteId),
-                                montoPagado = pago.montoPagado,
-                                cargoMoraPagado = OptionalVariable.Value(pago.cargoMoraPagado),
-                                tipoPago = pago.tipoPago,
-                                fechaPago = Timestamp(Date(pago.fechaPagoMillis))
-                            )
-                        ).execute()
-                    }
-
-                    connector.actualizarSaldoPrestamo.ref(
-                        ActualizarSaldoPrestamoMutation.Variables(
-                            id = prestamoUuid,
-                            saldoPendiente = pago.nuevoSaldoPrestamo,
-                            cuotasPagadas = pago.nuevasCuotasPagadas.coerceAtLeast(0),
-                            estado = pago.nuevoEstadoPrestamo
+                    api.putPago(
+                        id = pago.localId,
+                        body = PagoRequest(
+                            prestamoId = pago.prestamoId,
+                            montoPagado = pago.montoPagado,
+                            cargoMoraPagado = pago.cargoMoraPagado,
+                            tipoPago = pago.tipoPago,
+                            fechaPago = IsoDateHelper.format(pago.fechaPagoMillis),
+                            nuevoSaldo = pago.nuevoSaldoPrestamo,
+                            nuevasCuotasPagadas = pago.nuevasCuotasPagadas.coerceAtLeast(0),
+                            nuevoEstado = pago.nuevoEstadoPrestamo
                         )
-                    ).execute()
-
+                    )
                     db.eliminarPagoSincronizado(pago.localId)
                 } catch (e: Exception) {
                     fallos++
-                    Log.e(TAG, "Fallo subiendo pago ${pago.localId}: ${e.message}", e)
+                    registrarError(e, "subir pago ${pago.tipoPago}")
                 }
             }
         }
@@ -244,21 +255,27 @@ class CloudSyncWorker(
 
     companion object {
         private const val TAG = "CloudSync"
-        private const val TOLERANCIA_MS = 2000L
         private const val MAX_PASADAS = 3
+        private const val NOMBRE_TRABAJO = "PrestSV_CloudSync"
 
         fun encolarSincronizacionInmediata(context: Context) {
+            if (SyncGate.corriendo.get()) {
+                SyncGate.otraPasada.set(true)
+                return
+            }
+
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
 
             val req = OneTimeWorkRequestBuilder<CloudSyncWorker>()
                 .setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS)
                 .build()
 
             WorkManager.getInstance(context).enqueueUniqueWork(
-                "PrestSV_CloudSync",
-                ExistingWorkPolicy.KEEP,
+                NOMBRE_TRABAJO,
+                ExistingWorkPolicy.REPLACE,
                 req
             )
         }

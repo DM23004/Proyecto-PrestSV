@@ -28,12 +28,12 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.ues.prestsv.R
 import com.ues.prestsv.dashboard.DashboardActivity
-import com.ues.prestsv.dataconnect.PrestsvConnector
-import com.ues.prestsv.dataconnect.execute
-import com.ues.prestsv.dataconnect.instance
 import com.ues.prestsv.sync.CloudSyncWorker
+import com.ues.prestsv.sync.PrestsvApiClient
+import com.ues.prestsv.sync.RegistroRequest
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import java.util.UUID
 
 class LoginActivity : AppCompatActivity() {
@@ -80,7 +80,6 @@ class LoginActivity : AppCompatActivity() {
 
         auth = FirebaseAuth.getInstance()
 
-        // Configuración de Google Sign-In Client
         val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestIdToken(getString(R.string.default_web_client_id))
             .requestEmail()
@@ -132,7 +131,6 @@ class LoginActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // Validar límite máximo de 3 cuentas en almacenamiento local
             val cuentasGuardadas = SessionAndOfflineAuthManager.obtenerListaCuentasGuardadas(this)
             val yaExisteEnDispositivo = cuentasGuardadas.any { it.email.equals(email, ignoreCase = true) }
 
@@ -165,7 +163,7 @@ class LoginActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // 2. MODO ONLINE -> Autenticar en Firebase Auth y respaldar en Room
+            // 2. MODO ONLINE -> Autenticar en Firebase Auth y validar contra API REST en EC2
             auth.signInWithEmailAndPassword(email, password)
                 .addOnCompleteListener(this) { task ->
                     if (!task.isSuccessful) {
@@ -189,7 +187,7 @@ class LoginActivity : AppCompatActivity() {
 
                     usuario.reload().addOnCompleteListener {
                         val usuarioActual = auth.currentUser ?: usuario
-                        validarUsuarioEnDataConnect(usuarioActual, password, recordar, btnAccionPrincipal)
+                        validarUsuarioEnApiRest(usuarioActual, password, recordar, btnAccionPrincipal)
                     }
                 }
         }
@@ -236,7 +234,7 @@ class LoginActivity : AppCompatActivity() {
                 if (task.isSuccessful) {
                     val usuario = auth.currentUser
                     if (usuario != null) {
-                        validarOGuardarGoogleEnDataConnect(usuario, btnAccionPrincipal)
+                        validarOGuardarGoogleEnApiRest(usuario, btnAccionPrincipal)
                     } else {
                         finalizarLoginConError(btnAccionPrincipal, "No se pudo obtener la cuenta de usuario.")
                     }
@@ -249,46 +247,32 @@ class LoginActivity : AppCompatActivity() {
             }
     }
 
-    private fun validarOGuardarGoogleEnDataConnect(usuario: FirebaseUser, boton: Button) {
+    private fun validarOGuardarGoogleEnApiRest(usuario: FirebaseUser, boton: Button) {
         lifecycleScope.launch {
             try {
-                val connector = PrestsvConnector.instance
-                val response = connector.getUserByUid.execute(uid = usuario.uid)
-                val userData = response.data.users.firstOrNull()
+                val api = PrestsvApiClient.api
+                val nombreGoogle = usuario.displayName?.ifBlank { null } ?: "Administrador PrestSV"
 
-                val adminId: UUID
-                if (userData == null) {
-                    val nombreGoogle = usuario.displayName?.ifBlank { null } ?: "Administrador PrestSV"
-                    val emailGoogle = usuario.email ?: ""
-
-                    // Llamada que coincide exactamente con los parámetros definidos en `mutations.gql`
-                    connector.createUser.execute(
-                        uid = usuario.uid,
-                        nombre = nombreGoogle,
-                        email = emailGoogle,
-                        rol = "ADMIN",
-                        preferenciaTema = false,
-                        notificacionesActivas = true
-                    )
-
-                    // Consultar nuevamente para obtener el ID UUID generado por la base de datos de Data Connect
-                    val newResponse = connector.getUserByUid.execute(uid = usuario.uid)
-                    val newUser = newResponse.data.users.firstOrNull()
-                        ?: throw IllegalStateException("Error al sincronizar el nuevo usuario registrado.")
-
-                    adminId = newUser.id
-                } else {
-                    val rol = userData.rol.trim().uppercase()
-                    if (rol != "ADMIN") {
-                        auth.signOut()
-                        finalizarLoginConError(boton, "No tienes permisos para acceder a este sistema.")
-                        return@launch
+                val userData = try {
+                    api.getMe()
+                } catch (e: HttpException) {
+                    if (e.code() == 403 || e.code() == 404) {
+                        api.registrarUsuario(RegistroRequest(nombre = nombreGoogle))
+                    } else {
+                        throw e
                     }
-                    adminId = userData.id
                 }
 
-                val emailFinal = usuario.email ?: ""
-                val nombreFinal = usuario.displayName?.ifBlank { null } ?: userData?.nombre ?: "Administrador PrestSV"
+                val rol = userData.rol.trim().uppercase()
+                if (rol != "ADMIN") {
+                    auth.signOut()
+                    finalizarLoginConError(boton, "No tienes permisos para acceder a este sistema.")
+                    return@launch
+                }
+
+                val adminId = UUID.fromString(userData.id)
+                val emailFinal = usuario.email ?: userData.email
+                val nombreFinal = usuario.displayName?.ifBlank { null } ?: userData.nombre
 
                 SessionAndOfflineAuthManager.guardarCuentaLocal(
                     context = this@LoginActivity,
@@ -308,7 +292,7 @@ class LoginActivity : AppCompatActivity() {
                 abrirDashboard()
 
             } catch (e: Exception) {
-                Log.e("LoginActivity", "Error al procesar cuenta Google en Data Connect", e)
+                Log.e("LoginActivity", "Error al procesar cuenta Google en API REST", e)
                 auth.signOut()
                 finalizarLoginConError(
                     boton,
@@ -318,7 +302,7 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    private fun validarUsuarioEnDataConnect(
+    private fun validarUsuarioEnApiRest(
         usuario: FirebaseUser,
         passwordPlain: String,
         recordar: Boolean,
@@ -326,14 +310,20 @@ class LoginActivity : AppCompatActivity() {
     ) {
         lifecycleScope.launch {
             try {
-                val connector = PrestsvConnector.instance
-                val response = connector.getUserByUid.execute(uid = usuario.uid)
-                val userData = response.data.users.firstOrNull()
+                val api = PrestsvApiClient.api
+                val nombreFallback = usuario.displayName?.ifBlank { null }
+                    ?: usuario.email?.substringBefore("@")
+                    ?: "Administrador PrestSV"
 
-                if (userData == null) {
-                    auth.signOut()
-                    finalizarLoginConError(boton, "La cuenta no está registrada en Data Connect.")
-                    return@launch
+                val userData = try {
+                    api.getMe()
+                } catch (e: HttpException) {
+                    if (e.code() == 403 || e.code() == 404) {
+                        // Si la cuenta ya existía en Firebase Auth pero es nueva en PostgreSQL de EC2
+                        api.registrarUsuario(RegistroRequest(nombre = nombreFallback))
+                    } else {
+                        throw e
+                    }
                 }
 
                 val rol = userData.rol.trim().uppercase()
@@ -346,7 +336,7 @@ class LoginActivity : AppCompatActivity() {
                 SessionAndOfflineAuthManager.guardarCuentaLocal(
                     context = this@LoginActivity,
                     uid = usuario.uid,
-                    adminId = userData.id,
+                    adminId = UUID.fromString(userData.id),
                     email = userData.email,
                     passwordPlain = passwordPlain,
                     nombre = userData.nombre,
@@ -361,11 +351,11 @@ class LoginActivity : AppCompatActivity() {
                 abrirDashboard()
 
             } catch (e: Exception) {
-                Log.e("LoginActivity", "Error al consultar Data Connect", e)
+                Log.e("LoginActivity", "Error al consultar API REST en EC2", e)
                 auth.signOut()
                 finalizarLoginConError(
                     boton,
-                    "Error al validar en Data Connect: ${e.localizedMessage ?: "Inténtalo nuevamente."}"
+                    "Error al validar en servidor: ${e.localizedMessage ?: "Inténtalo nuevamente."}"
                 )
             }
         }

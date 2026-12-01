@@ -2,7 +2,6 @@ package com.ues.prestsv.ajustes
 
 import android.Manifest
 import android.content.Context
-import android.content.DialogInterface
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
@@ -29,6 +28,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -36,11 +37,15 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.ues.prestsv.R
 import com.ues.prestsv.auth.LoginActivity
-import com.ues.prestsv.dashboard.DashboardActivity
 import com.ues.prestsv.notifications.CobroNotificationWorker
+import com.ues.prestsv.sync.CloudSyncWorker
+import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 class AjustesFragment : Fragment() {
@@ -107,9 +112,8 @@ class AjustesFragment : Fragment() {
         observeViewModel()
         viewModel.cargarPerfil()
 
-        // Sincronización en tiempo real del indicador inferior y estado del botón de contraseña
         viewLifecycleOwner.lifecycleScope.launch {
-            com.ues.prestsv.sync.OfflineSyncDatabase.pendientesCountFlow.collectLatest { pendientes ->
+            OfflineSyncDatabase.pendientesCountFlow.collectLatest { pendientes ->
                 actualizarEstadoSincronizacionUI(pendientes)
             }
         }
@@ -122,7 +126,6 @@ class AjustesFragment : Fragment() {
         val ctx = context ?: return
         val hayNet = SessionAndOfflineAuthManager.hayInternet(ctx)
 
-        // Deshabilitar botón y mostrar advertencia "Requiere internet"
         btnCambiarPassword.isEnabled = hayNet
         btnCambiarPassword.alpha = if (hayNet) 1.0f else 0.45f
         tvSubtextoPassword?.visibility = if (hayNet) View.GONE else View.VISIBLE
@@ -199,16 +202,54 @@ class AjustesFragment : Fragment() {
             } == true
 
             if (!tienePasswordRegistrada && currentUser != null) {
-                // La cuenta es de Google y aún no tiene contraseña -> Mostrar diálogo para CREAR contraseña
                 mostrarDialogoCrearPasswordGoogle()
             } else {
-                // La cuenta ya tiene contraseña -> Diálogo normal de CAMBIAR contraseña
                 mostrarDialogoPassword()
             }
         }
 
         btnCambiarCuenta.setOnClickListener { mostrarDialogoCambiarCuenta() }
         btnCerrarSesion.setOnClickListener { cerrarSesionYRedirigir() }
+
+        view?.findViewById<TextView>(R.id.tvEstadoSincronizacionFooter)?.setOnClickListener {
+            verificarEstadoApiRest()
+        }
+    }
+
+    private fun verificarEstadoApiRest() {
+        val ctx = context ?: return
+        val offlineDb = OfflineSyncDatabase.getInstance(ctx)
+        val pendientes = offlineDb.contarTotalPendientes()
+        val hayNet = SessionAndOfflineAuthManager.hayInternet(ctx)
+
+        if (!hayNet) {
+            toast("Modo Offline activo: operando con base local Room ($pendientes pendiente(s))")
+            return
+        }
+
+        if (pendientes > 0) {
+            CloudSyncWorker.encolarSincronizacionInmediata(ctx)
+            toast("Sincronizando $pendientes registro(s) con API REST en AWS EC2...")
+            return
+        }
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            val inicio = System.currentTimeMillis()
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    PrestsvApiClient.api.getMe()
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            val latencia = (System.currentTimeMillis() - inicio).coerceAtLeast(1L)
+            if (ok) {
+                toast("API REST AWS EC2 operativa (${latencia} ms) · Base de datos sincronizada")
+            } else {
+                toast("Conectado a internet · Respaldo local Room activo")
+            }
+        }
     }
 
     private fun mostrarDialogoCambiarCuenta() {
@@ -231,13 +272,12 @@ class AjustesFragment : Fragment() {
 
         tvContador.text = "${cuentasGuardadas.size} / 3"
 
-        // Inflar cada cuenta guardada dinámicamente
         cuentasGuardadas.forEach { cuenta ->
             val itemCuentaView = layoutInflater.inflate(R.layout.item_cuenta_guardada, containerCuentas, false)
             val tvNombre = itemCuentaView.findViewById<TextView>(R.id.tvNombreCuentaItem)
             val tvEmail = itemCuentaView.findViewById<TextView>(R.id.tvEmailCuentaItem)
             val badgeActiva = itemCuentaView.findViewById<TextView>(R.id.badgeCuentaActiva)
-            val imgAvatar = itemCuentaView.findViewById<com.google.android.material.imageview.ShapeableImageView>(R.id.imgAvatarCuenta)
+            val imgAvatar = itemCuentaView.findViewById<ShapeableImageView>(R.id.imgAvatarCuenta)
 
             tvNombre.text = cuenta.nombre
             tvEmail.text = cuenta.email
@@ -247,9 +287,8 @@ class AjustesFragment : Fragment() {
                 badgeActiva.visibility = View.VISIBLE
             }
 
-            // Foto local si existe
             val fotoPath = SessionAndOfflineAuthManager.obtenerRutaFotoLocal(ctx, cuenta.email)
-            val bitmap = fotoPath?.let { android.graphics.BitmapFactory.decodeFile(it) }
+            val bitmap = fotoPath?.let { BitmapFactory.decodeFile(it) }
             if (bitmap != null) {
                 imgAvatar.imageTintList = null
                 imgAvatar.setImageBitmap(bitmap)
@@ -273,7 +312,6 @@ class AjustesFragment : Fragment() {
             containerCuentas.addView(itemCuentaView)
         }
 
-        // Configurar estado del botón "Agregar otra cuenta"
         when {
             limiteAlcanzado -> {
                 tvTituloAgregar.text = "Límite máximo alcanzado"
@@ -308,29 +346,54 @@ class AjustesFragment : Fragment() {
     }
 
     private fun mostrarDialogoSeleccionTema() {
-        val opciones = arrayOf("Predeterminado del sistema", "Modo Claro", "Modo Oscuro")
-        val modoActual = prefs.getString("modo_tema", "sistema")
-        val seleccionInicial = when (modoActual) {
-            "claro" -> 1
-            "oscuro" -> 2
-            else -> 0
+        val ctx = requireContext()
+        val dialogView = layoutInflater.inflate(R.layout.dialog_seleccionar_tema, null)
+
+        val cardSistema = dialogView.findViewById<MaterialCardView>(R.id.cardTemaSistema)
+        val cardClaro = dialogView.findViewById<MaterialCardView>(R.id.cardTemaClaro)
+        val cardOscuro = dialogView.findViewById<MaterialCardView>(R.id.cardTemaOscuro)
+
+        val badgeSistema = dialogView.findViewById<View>(R.id.badgeCheckSistema)
+        val badgeClaro = dialogView.findViewById<View>(R.id.badgeCheckClaro)
+        val badgeOscuro = dialogView.findViewById<View>(R.id.badgeCheckOscuro)
+        val btnCancelar = dialogView.findViewById<View>(R.id.btnCancelarTema)
+
+        val modoActual = prefs.getString("modo_tema", "sistema") ?: "sistema"
+        val colorPrimary = ContextCompat.getColor(ctx, R.color.primary)
+
+        when (modoActual) {
+            "claro" -> {
+                badgeClaro.visibility = View.VISIBLE
+                cardClaro.strokeColor = colorPrimary
+            }
+            "oscuro" -> {
+                badgeOscuro.visibility = View.VISIBLE
+                cardOscuro.strokeColor = colorPrimary
+            }
+            else -> {
+                badgeSistema.visibility = View.VISIBLE
+                cardSistema.strokeColor = colorPrimary
+            }
         }
 
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Seleccionar Tema")
-            .setSingleChoiceItems(opciones, seleccionInicial) { dialog, which ->
-                val nuevoModo = when (which) {
-                    1 -> "claro"
-                    2 -> "oscuro"
-                    else -> "sistema"
-                }
-                prefs.edit().putString("modo_tema", nuevoModo).apply()
-                actualizarTextoTema(nuevoModo)
-                aplicarTema(nuevoModo)
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setView(dialogView)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val seleccionar = { nuevoModo: String ->
+            prefs.edit().putString("modo_tema", nuevoModo).apply()
+            actualizarTextoTema(nuevoModo)
+            dialog.dismiss()
+            aplicarTema(nuevoModo)
+        }
+
+        cardSistema.setOnClickListener { seleccionar("sistema") }
+        cardClaro.setOnClickListener { seleccionar("claro") }
+        cardOscuro.setOnClickListener { seleccionar("oscuro") }
+        btnCancelar.setOnClickListener { dialog.dismiss() }
+
+        dialog.show()
     }
 
     private fun actualizarTextoTema(modo: String) {
@@ -376,46 +439,89 @@ class AjustesFragment : Fragment() {
     }
 
     private fun elegirFoto() {
-        seleccionarFoto.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
+        val rutaActual = viewModel.uiState.value.fotoPath
+        if (rutaActual.isNullOrBlank()) {
+            seleccionarFoto.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+            return
+        }
+
+        val dialogView = layoutInflater.inflate(R.layout.dialog_opciones_foto, null)
+        val imgPreview = dialogView.findViewById<ShapeableImageView>(R.id.imgPreviewFotoDialog)
+        val cardCambiar = dialogView.findViewById<View>(R.id.cardOpcionCambiarFoto)
+        val cardEliminar = dialogView.findViewById<View>(R.id.cardOpcionEliminarFoto)
+        val btnCancelar = dialogView.findViewById<View>(R.id.btnCancelarOpcionesFoto)
+
+        BitmapFactory.decodeFile(rutaActual)?.let { bmp ->
+            imgPreview.imageTintList = null
+            imgPreview.setImageBitmap(bmp)
+        }
+
+        val dialog = MaterialAlertDialogBuilder(requireContext())
+            .setView(dialogView)
+            .create()
+
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        cardCambiar.setOnClickListener {
+            dialog.dismiss()
+            seleccionarFoto.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+
+        cardEliminar.setOnClickListener {
+            dialog.dismiss()
+            viewModel.eliminarFoto { error ->
+                toast(error ?: "Foto de perfil eliminada")
+            }
+        }
+
+        btnCancelar.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        dialog.show()
     }
 
     private fun mostrarDialogoNombre() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_editar_nombre, null)
         val til = dialogView.findViewById<TextInputLayout>(R.id.tilNombre)
         val et = dialogView.findViewById<TextInputEditText>(R.id.etNombre)
+        val btnCancelar = dialogView.findViewById<MaterialButton>(R.id.btnCancelarNombre)
+        val btnGuardar = dialogView.findViewById<MaterialButton>(R.id.btnGuardarNombre)
+
         et.setText(tvNombreAdmin.text)
         et.setSelection(et.text?.length ?: 0)
 
-        val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.Theme_PrestSV_Dialog)
+        val dialog = MaterialAlertDialogBuilder(requireContext())
             .setView(dialogView)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Guardar", null)
             .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        dialog.setOnShowListener {
-            val btn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-            btn.setOnClickListener {
-                til.error = null
-                btn.isEnabled = false
-                val nuevoNombreText = et.text?.toString().orEmpty()
-                viewModel.cambiarNombre(nuevoNombreText) { error ->
-                    if (error == null) {
-                        dialog.dismiss()
-                        val msg = if (SessionAndOfflineAuthManager.hayInternet(requireContext())) {
-                            "Nombre actualizado"
-                        } else {
-                            "Nombre actualizado en tu dispositivo"
-                        }
-                        toast(msg)
+        btnCancelar.setOnClickListener { dialog.dismiss() }
+
+        btnGuardar.setOnClickListener {
+            til.error = null
+            btnGuardar.isEnabled = false
+            val nuevoNombreText = et.text?.toString().orEmpty()
+            viewModel.cambiarNombre(nuevoNombreText) { error ->
+                if (error == null) {
+                    dialog.dismiss()
+                    val msg = if (SessionAndOfflineAuthManager.hayInternet(requireContext())) {
+                        "Nombre actualizado"
                     } else {
-                        til.error = error
-                        btn.isEnabled = true
+                        "Nombre actualizado en tu dispositivo"
                     }
+                    toast(msg)
+                } else {
+                    til.error = error
+                    btnGuardar.isEnabled = true
                 }
             }
         }
+
         dialog.show()
     }
 
@@ -425,77 +531,83 @@ class AjustesFragment : Fragment() {
         val etNueva = dialogView.findViewById<TextInputEditText>(R.id.etPasswordNueva)
         val etConfirmar = dialogView.findViewById<TextInputEditText>(R.id.etPasswordConfirmar)
         val tvError = dialogView.findViewById<TextView>(R.id.tvErrorPassword)
+        val btnCancelar = dialogView.findViewById<MaterialButton>(R.id.btnCancelarPassword)
+        val btnGuardar = dialogView.findViewById<MaterialButton>(R.id.btnGuardarPassword)
 
-        val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.Theme_PrestSV_Dialog)
+        btnGuardar.text = "Cambiar"
+
+        val dialog = MaterialAlertDialogBuilder(requireContext())
             .setView(dialogView)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Cambiar", null)
             .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        dialog.setOnShowListener {
-            val btn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-            btn.setOnClickListener {
-                tvError.visibility = View.GONE
-                btn.isEnabled = false
-                viewModel.cambiarPassword(
-                    etActual.text?.toString().orEmpty(),
-                    etNueva.text?.toString().orEmpty(),
-                    etConfirmar.text?.toString().orEmpty()
-                ) { error ->
-                    if (error == null) {
-                        dialog.dismiss()
-                        toast("Contraseña actualizada")
-                    } else {
-                        tvError.text = error
-                        tvError.visibility = View.VISIBLE
-                        btn.isEnabled = true
-                    }
+        btnCancelar.setOnClickListener { dialog.dismiss() }
+
+        btnGuardar.setOnClickListener {
+            tvError.visibility = View.GONE
+            btnGuardar.isEnabled = false
+            viewModel.cambiarPassword(
+                etActual.text?.toString().orEmpty(),
+                etNueva.text?.toString().orEmpty(),
+                etConfirmar.text?.toString().orEmpty()
+            ) { error ->
+                if (error == null) {
+                    dialog.dismiss()
+                    toast("Contraseña actualizada")
+                } else {
+                    tvError.text = error
+                    tvError.visibility = View.VISIBLE
+                    btnGuardar.isEnabled = true
                 }
             }
         }
+
         dialog.show()
     }
 
     private fun mostrarDialogoCrearPasswordGoogle() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_cambiar_password, null)
-        val tilActual = dialogView.findViewById<View>(R.id.etPasswordActual)?.parent?.parent as? TextInputLayout
+        val tvTitulo = dialogView.findViewById<TextView>(R.id.tvTituloDialogPassword)
+        val tvSubtitulo = dialogView.findViewById<TextView>(R.id.tvSubtituloDialogPassword)
+        val tilActual = dialogView.findViewById<TextInputLayout>(R.id.tilPasswordActual)
         val etActual = dialogView.findViewById<TextInputEditText>(R.id.etPasswordActual)
         val etNueva = dialogView.findViewById<TextInputEditText>(R.id.etPasswordNueva)
         val etConfirmar = dialogView.findViewById<TextInputEditText>(R.id.etPasswordConfirmar)
         val tvError = dialogView.findViewById<TextView>(R.id.tvErrorPassword)
+        val btnCancelar = dialogView.findViewById<MaterialButton>(R.id.btnCancelarPassword)
+        val btnGuardar = dialogView.findViewById<MaterialButton>(R.id.btnGuardarPassword)
 
-        // Ocultar el campo de "Contraseña Actual" ya que al ser cuenta Google no posee una previa
-        tilActual?.visibility = View.GONE
-        etActual?.setText("GoogleAuthNoPasswordReq")
+        tvTitulo.text = "Contraseña Offline"
+        tvSubtitulo.text = "Asigna una clave para entrar sin internet"
+        tilActual.visibility = View.GONE
+        etActual.setText("GoogleAuthNoPasswordReq")
+        btnGuardar.text = "Crear Clave"
 
-        val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.Theme_PrestSV_Dialog)
-            .setTitle("Crear contraseña de acceso offline")
-            .setMessage("Asigna una contraseña a tu cuenta de Google para poder iniciar sesión cuando no tengas internet.")
+        val dialog = MaterialAlertDialogBuilder(requireContext())
             .setView(dialogView)
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Crear Contraseña", null)
             .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
-        dialog.setOnShowListener {
-            val btn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-            btn.setOnClickListener {
-                tvError.visibility = View.GONE
-                btn.isEnabled = false
-                viewModel.establecerPasswordCuentaGoogle(
-                    etNueva.text?.toString().orEmpty(),
-                    etConfirmar.text?.toString().orEmpty()
-                ) { error ->
-                    if (error == null) {
-                        dialog.dismiss()
-                        toast("¡Contraseña creada! Ahora puedes usarla para entrar en Modo Offline.")
-                    } else {
-                        tvError.text = error
-                        tvError.visibility = View.VISIBLE
-                        btn.isEnabled = true
-                    }
+        btnCancelar.setOnClickListener { dialog.dismiss() }
+
+        btnGuardar.setOnClickListener {
+            tvError.visibility = View.GONE
+            btnGuardar.isEnabled = false
+            viewModel.establecerPasswordCuentaGoogle(
+                etNueva.text?.toString().orEmpty(),
+                etConfirmar.text?.toString().orEmpty()
+            ) { error ->
+                if (error == null) {
+                    dialog.dismiss()
+                    toast("¡Contraseña creada! Ahora puedes usarla para entrar en Modo Offline.")
+                } else {
+                    tvError.text = error
+                    tvError.visibility = View.VISIBLE
+                    btnGuardar.isEnabled = true
                 }
             }
         }
+
         dialog.show()
     }
 

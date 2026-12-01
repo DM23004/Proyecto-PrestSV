@@ -13,10 +13,8 @@ import androidx.work.WorkerParameters
 import com.google.firebase.auth.FirebaseAuth
 import com.ues.prestsv.R
 import com.ues.prestsv.dashboard.DashboardActivity
-import com.ues.prestsv.dataconnect.PrestsvConnector
-import com.ues.prestsv.dataconnect.instance
-import com.ues.prestsv.dataconnect.ref
 import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import java.util.Calendar
 
@@ -27,12 +25,10 @@ class CobroNotificationWorker(
 
     override suspend fun doWork(): Result {
         try {
-            // 1. Verificar si las notificaciones están permitidas en el sistema
             if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
                 return Result.success()
             }
 
-            // 2. Obtener la cuenta activa localmente (admite sesiones Online y Offline)
             val cuentaActiva = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(context)
                 ?: return Result.success()
 
@@ -42,25 +38,15 @@ class CobroNotificationWorker(
 
             val hayInternet = SessionAndOfflineAuthManager.hayInternet(context)
 
-            // 3. Consultar préstamos: Cloud REST si hay red, fallback local si falla o está Offline
             if (hayInternet) {
                 try {
-                    val auth = FirebaseAuth.getInstance()
-                    val currentUser = auth.currentUser
+                    val currentUser = FirebaseAuth.getInstance().currentUser
                     if (currentUser != null) {
-                        val connector = PrestsvConnector.instance
-                        val userRes = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-                        val userDb = userRes.data?.users?.firstOrNull()
-
-                        if (userDb != null) {
-                            val prestamosRes = connector.getPrestamosDashboard.ref(adminId = userDb.id).execute()
-                            val listaPrestamos = prestamosRes.data?.prestamos ?: emptyList()
-
-                            cantidadCobros = listaPrestamos.count { p ->
-                                p.estado.uppercase() != "FINALIZADO" &&
-                                        p.saldoPendiente > 0.01 &&
-                                        p.diaPagoMensual == diaActual
-                            }
+                        val listaPrestamos = PrestsvApiClient.api.getPrestamos()
+                        cantidadCobros = listaPrestamos.count { p ->
+                            p.estado.uppercase() != "FINALIZADO" &&
+                                    p.saldoPendiente > 0.01 &&
+                                    p.diaPagoMensual == diaActual
                         }
                     } else {
                         cantidadCobros = contarCobrosLocales(adminId, diaActual)
@@ -69,11 +55,9 @@ class CobroNotificationWorker(
                     cantidadCobros = contarCobrosLocales(adminId, diaActual)
                 }
             } else {
-                // Modo Offline: Consultar Room / Snapshots
                 cantidadCobros = contarCobrosLocales(adminId, diaActual)
             }
 
-            // 4. Lanzar la notificación si hay cobros programados para hoy
             if (cantidadCobros > 0) {
                 mostrarNotificacionGeneral(cantidadCobros)
             }
@@ -87,7 +71,6 @@ class CobroNotificationWorker(
     private fun contarCobrosLocales(adminId: String, diaActual: Int): Int {
         val dbLocal = OfflineSyncDatabase.getInstance(context)
 
-        // Combinar préstamos en caché local y préstamos creados pendientes de subir
         val prestamosSnapshot = dbLocal.obtenerSnapshotPrestamos(adminId)
         val prestamosPendientes = dbLocal.obtenerPrestamosPendientes(adminId)
 
@@ -116,7 +99,6 @@ class CobroNotificationWorker(
             notificationManager.createNotificationChannel(channel)
         }
 
-        // Crear Intent para abrir el Dashboard al tocar la notificación
         val intent = Intent(context, DashboardActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }

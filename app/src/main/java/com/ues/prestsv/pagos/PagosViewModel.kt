@@ -3,13 +3,15 @@ package com.ues.prestsv.pagos
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
-import com.ues.prestsv.dataconnect.*
+import com.ues.prestsv.sync.ClienteEmbeddedDto
 import com.ues.prestsv.sync.CloudSyncWorker
+import com.ues.prestsv.sync.IsoDateHelper
 import com.ues.prestsv.sync.OfflineSyncDatabase
 import com.ues.prestsv.sync.PendingPagoLocal
 import com.ues.prestsv.sync.PendingPrestamoLocal
+import com.ues.prestsv.sync.PrestamoDto
+import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -27,7 +29,7 @@ import kotlin.math.abs
 
 class PagosViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val connector = PrestsvConnector.instance
+    private val api = PrestsvApiClient.api
     private val auth = FirebaseAuth.getInstance()
     private val offlineDb = OfflineSyncDatabase.getInstance(app)
 
@@ -56,7 +58,6 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
-        // Si es carga silenciosa o ya tenemos datos renderizados, NO mostramos la pantalla de carga
         val tieneDatosEnMemoria = _uiState.value.resumenClientes.isNotEmpty()
         if (!silencioso && !tieneDatosEnMemoria) {
             _uiState.update { it.copy(isLoading = true, error = null) }
@@ -70,11 +71,8 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
                 if (adminUuidLocal == null) {
                     if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
                         try {
-                            val userRes = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-                            val userDb = userRes.data?.users?.firstOrNull()
-                            if (userDb != null) {
-                                adminUuidLocal = userDb.id
-                            }
+                            val userDb = api.getMe()
+                            adminUuidLocal = UUID.fromString(userDb.id)
                         } catch (_: Exception) {}
                     }
                     if (adminUuidLocal == null) {
@@ -90,25 +88,27 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
                 adminIdStr = adminUuidLocal.toString()
 
                 // 1. CARGA INMEDIATA DESDE CACHÉ LOCAL (0ms)
-                val prestamosCache = offlineDb.obtenerSnapshotPrestamos(adminIdStr) + offlineDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdStr)
+                val prestamosCache = (offlineDb.obtenerSnapshotPrestamos(adminIdStr) +
+                        offlineDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdStr))
+                    .distinctBy { it.localId }
                 val pagosCache = offlineDb.obtenerSnapshotPagos(adminIdStr).toMutableList()
                 val pagosLocalesPendientes = offlineDb.pagoDao().obtenerPagosPorAdmin(adminIdStr).sortedBy { it.fechaPagoMillis }
 
                 var listaPrestamosRaw = prestamosCache.map { p ->
-                    GetPrestamosDashboardQuery.Data.PrestamosItem(
-                        id = UUID.fromString(p.localId),
+                    PrestamoDto(
+                        id = p.localId,
                         montoPrestado = p.montoPrestado,
                         tasaInteres = p.tasaInteres,
                         montoTotal = p.montoTotal,
                         saldoPendiente = p.saldoPendiente,
                         plazoMeses = p.plazoMeses,
-                        fechaInicio = Timestamp(Date(p.fechaInicioMillis)),
+                        fechaInicio = IsoDateHelper.format(p.fechaInicioMillis),
                         diaPagoMensual = p.diaPagoMensual,
                         estado = p.estado,
                         cuotasPagadas = p.cuotasPagadas,
                         cargoMoraFijo = p.cargoMoraFijo,
-                        cliente = GetPrestamosDashboardQuery.Data.PrestamosItem.Cliente(
-                            id = UUID.fromString(p.clienteId),
+                        cliente = ClienteEmbeddedDto(
+                            id = p.clienteId,
                             nombreCompleto = p.clienteNombre,
                             dui = p.clienteDui,
                             telefono = p.clienteTelefono
@@ -116,35 +116,33 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
 
-                // Emitir inmediatamente si hay datos de caché guardados
                 if (!yaCargoInicialmente && listaPrestamosRaw.isNotEmpty()) {
-                    actualizarUiConDatos(adminIdStr, listaPrestamosRaw, pagosCache, pagosLocalesPendientes)
+                    actualizarUiConDatos(listaPrestamosRaw, pagosCache, pagosLocalesPendientes)
                     yaCargoInicialmente = true
                 }
 
-                // 2. ACTUALIZACIÓN SILENCIOSA DE RED (EN SEGUNDO PLANO)
+                // 2. ACTUALIZACIÓN SILENCIOSA DESDE API REST EN EC2
                 if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
                     try {
-                        val clientesRes = connector.getClientesByAdmin.ref(adminId = adminUuidLocal).execute()
-                        val clientesInactivosIds = clientesRes.data?.clientes
-                            ?.filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
-                            ?.map { it.id }
-                            ?.toSet() ?: emptySet()
+                        val clientesRemotos = api.getClientes()
+                        val clientesInactivosIds = clientesRemotos
+                            .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
+                            .map { it.id }
+                            .toSet()
 
-                        val prestamosRes = connector.getPrestamosDashboard.ref(adminId = adminUuidLocal).execute()
-                        val remotos = prestamosRes.data?.prestamos?.filter { p ->
+                        val remotos = api.getPrestamos().filter { p ->
                             p.cliente.id !in clientesInactivosIds
-                        } ?: emptyList()
+                        }
 
                         if (remotos.isNotEmpty()) {
                             listaPrestamosRaw = remotos
 
                             val snapshotPrestamos = remotos.map { p ->
-                                val fechaMillis = try { p.fechaInicio.toDate().time } catch (_: Exception) { System.currentTimeMillis() }
+                                val fechaMillis = try { p.fechaInicioDate().time } catch (_: Exception) { System.currentTimeMillis() }
                                 PendingPrestamoLocal(
-                                    localId = p.id.toString(),
+                                    localId = p.id,
                                     adminId = adminIdStr,
-                                    clienteId = p.cliente.id.toString(),
+                                    clienteId = p.cliente.id,
                                     clienteNombre = p.cliente.nombreCompleto,
                                     clienteDui = p.cliente.dui,
                                     clienteTelefono = p.cliente.telefono,
@@ -156,8 +154,8 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
                                     fechaInicioMillis = fechaMillis,
                                     diaPagoMensual = p.diaPagoMensual,
                                     estado = p.estado,
-                                    cuotasPagadas = p.cuotasPagadas ?: 0,
-                                    cargoMoraFijo = p.cargoMoraFijo ?: 0.0
+                                    cuotasPagadas = p.cuotasPagadas,
+                                    cargoMoraFijo = p.cargoMoraFijo
                                 )
                             }
                             offlineDb.guardarSnapshotPrestamos(snapshotPrestamos)
@@ -165,31 +163,28 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
 
                         val prestamoTituloMap = mutableMapOf<String, String>()
                         listaPrestamosRaw.groupBy { it.cliente.dui }.forEach { (_, prestamosCliente) ->
-                            prestamosCliente.sortedBy { it.fechaInicio.toDate() }.forEachIndexed { index, p ->
-                                prestamoTituloMap[p.id.toString()] = "Préstamo #${index + 1}"
+                            prestamosCliente.sortedBy { it.fechaInicioDate() }.forEachIndexed { index, p ->
+                                prestamoTituloMap[p.id] = "Préstamo #${index + 1}"
                             }
                         }
 
-                        // Carga PARALELA con async para optimizar velocidad de red
                         val jobs = remotos.map { p ->
                             async {
                                 try {
-                                    val pagosRes = connector.getHistorialPagos.ref(prestamoId = p.id).execute()
-                                    val listaPagos = pagosRes.data?.pagos ?: emptyList()
-                                    val tituloP = prestamoTituloMap[p.id.toString()] ?: "Préstamo"
+                                    val listaPagos = api.getPagosByPrestamo(p.id)
+                                    val tituloP = prestamoTituloMap[p.id] ?: "Préstamo"
 
                                     listaPagos.map { pago ->
-                                        val fechaDate = try { pago.fechaPago.toDate() } catch (_: Exception) { Date() }
                                         PagoHistorialItem(
-                                            id = pago.id.toString(),
-                                            prestamoId = p.id.toString(),
+                                            id = pago.id,
+                                            prestamoId = p.id,
                                             tituloPrestamo = tituloP,
                                             clienteNombre = p.cliente.nombreCompleto,
                                             clienteDui = p.cliente.dui,
                                             montoPagado = pago.montoPagado,
-                                            moraPagada = pago.cargoMoraPagado ?: 0.0,
+                                            moraPagada = pago.cargoMoraPagado,
                                             tipoPago = pago.tipoPago,
-                                            fecha = fechaDate
+                                            fecha = pago.fechaPagoDate()
                                         )
                                     }
                                 } catch (_: Exception) {
@@ -200,7 +195,7 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
 
                         val pagosRemotosNuevos = jobs.awaitAll().flatten()
 
-                        if (pagosRemotosNuevos.isNotEmpty()) {
+                        if (pagosRemotosNuevos.isNotEmpty() || remotos.isEmpty()) {
                             pagosCache.clear()
                             pagosCache.addAll(pagosRemotosNuevos)
                             offlineDb.guardarSnapshotPagos(adminIdStr, pagosRemotosNuevos)
@@ -208,8 +203,7 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
                     } catch (_: Exception) {}
                 }
 
-                // Renderizado final consolidado
-                actualizarUiConDatos(adminIdStr, listaPrestamosRaw, pagosCache, pagosLocalesPendientes)
+                actualizarUiConDatos(listaPrestamosRaw, pagosCache, pagosLocalesPendientes)
                 yaCargoInicialmente = true
 
             } catch (e: Exception) {
@@ -219,8 +213,7 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun actualizarUiConDatos(
-        adminIdStr: String,
-        listaPrestamosRaw: List<GetPrestamosDashboardQuery.Data.PrestamosItem>,
+        listaPrestamosRaw: List<PrestamoDto>,
         pagosBase: List<PagoHistorialItem>,
         pagosLocalesPendientes: List<PendingPagoLocal>
     ) {
@@ -231,9 +224,9 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
         val estadoEfectivoMap = mutableMapOf<String, String>()
 
         listaPrestamosRaw.forEach { p ->
-            saldoEfectivoMap[p.id.toString()] = p.saldoPendiente
-            cuotasEfectivasMap[p.id.toString()] = p.cuotasPagadas ?: 0
-            estadoEfectivoMap[p.id.toString()] = p.estado
+            saldoEfectivoMap[p.id] = p.saldoPendiente
+            cuotasEfectivasMap[p.id] = p.cuotasPagadas
+            estadoEfectivoMap[p.id] = p.estado
         }
 
         pagosLocalesPendientes.forEach { pLocal ->
@@ -244,45 +237,55 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
 
         val activos = listaPrestamosRaw
             .filter { p ->
-                val est = estadoEfectivoMap[p.id.toString()] ?: p.estado
-                val saldo = saldoEfectivoMap[p.id.toString()] ?: p.saldoPendiente
+                val est = estadoEfectivoMap[p.id] ?: p.estado
+                val saldo = saldoEfectivoMap[p.id] ?: p.saldoPendiente
                 est.uppercase() != "FINALIZADO" && saldo > 0.01
             }
-            .map { p ->
-                val saldo = saldoEfectivoMap[p.id.toString()] ?: p.saldoPendiente
-                val cuotas = cuotasEfectivasMap[p.id.toString()] ?: (p.cuotasPagadas ?: 0)
-                val est = estadoEfectivoMap[p.id.toString()] ?: p.estado
-                PrestamoActivoOption(
-                    prestamoId = p.id,
-                    clienteId = p.cliente.id,
-                    clienteNombre = p.cliente.nombreCompleto,
-                    clienteDui = p.cliente.dui,
-                    montoTotal = p.montoTotal,
-                    saldoPendiente = saldo,
-                    plazoMeses = p.plazoMeses,
-                    cuotasPagadas = cuotas,
-                    estado = est
-                )
+            .mapNotNull { p ->
+                try {
+                    val saldo = saldoEfectivoMap[p.id] ?: p.saldoPendiente
+                    val cuotas = cuotasEfectivasMap[p.id] ?: p.cuotasPagadas
+                    val estRaw = estadoEfectivoMap[p.id] ?: p.estado
+                    val estLegible = formatearEstadoLegible(estRaw, saldo)
+                    PrestamoActivoOption(
+                        prestamoId = UUID.fromString(p.id),
+                        clienteId = UUID.fromString(p.cliente.id),
+                        clienteNombre = p.cliente.nombreCompleto,
+                        clienteDui = p.cliente.dui,
+                        montoTotal = p.montoTotal,
+                        saldoPendiente = saldo,
+                        plazoMeses = p.plazoMeses,
+                        cuotasPagadas = cuotas,
+                        estado = estLegible
+                    )
+                } catch (_: Exception) {
+                    null
+                }
             }
 
         val prestamoTituloMap = mutableMapOf<String, String>()
         listaPrestamosRaw.groupBy { it.cliente.dui }.forEach { (_, prestamosCliente) ->
-            prestamosCliente.sortedBy { it.fechaInicio.toDate() }.forEachIndexed { index, p ->
-                prestamoTituloMap[p.id.toString()] = "Préstamo #${index + 1}"
+            prestamosCliente.sortedBy { it.fechaInicioDate() }.forEachIndexed { index, p ->
+                prestamoTituloMap[p.id] = "Préstamo #${index + 1}"
             }
         }
 
         val prestamoInfoMap = listaPrestamosRaw.associate { p ->
-            val titulo = prestamoTituloMap[p.id.toString()] ?: "Préstamo"
-            p.id.toString() to Quadruple(p.montoTotal, p.plazoMeses, p.estado, titulo)
+            val titulo = prestamoTituloMap[p.id] ?: "Préstamo"
+            val estEfectivo = estadoEfectivoMap[p.id] ?: p.estado
+            val saldoEfectivo = saldoEfectivoMap[p.id] ?: p.saldoPendiente
+            val estadoLegible = formatearEstadoLegible(estEfectivo, saldoEfectivo)
+            p.id to Quadruple(p.montoTotal, p.plazoMeses, estadoLegible, titulo)
         }
 
         for (pLocal in pagosLocalesPendientes) {
             val yaEnNube = pagosList.any { r ->
-                r.prestamoId == pLocal.prestamoId &&
-                        abs(r.montoPagado - pLocal.montoPagado) < 0.01 &&
-                        r.tipoPago.equals(pLocal.tipoPago, ignoreCase = true) &&
-                        abs(r.fecha.time - pLocal.fechaPagoMillis) < 2000L
+                r.id == pLocal.localId || (
+                        r.prestamoId == pLocal.prestamoId &&
+                                abs(r.montoPagado - pLocal.montoPagado) < 0.01 &&
+                                r.tipoPago.equals(pLocal.tipoPago, ignoreCase = true) &&
+                                abs(r.fecha.time - pLocal.fechaPagoMillis) < 2000L
+                        )
             }
             if (yaEnNube) continue
 
@@ -308,16 +311,17 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 isLoading = false,
                 prestamosActivos = activos,
-                historialPagos = pagosList.sortedByDescending { it.fecha },
+                historialPagos = pagosList.sortedByDescending { p -> p.fecha },
                 resumenClientes = resumen
             )
         }
     }
 
     fun procesarPago(seleccion: PrestamoActivoOption, monto: Double, mora: Double) {
-        val adminUuidLocal = adminUuid ?: return
-        val adminIdStr = adminUuidLocal.toString()
         val ctx = getApplication<Application>()
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val adminUuidLocal = adminUuid ?: cuentaLocal?.adminId ?: return
+        val adminIdStr = adminUuidLocal.toString()
 
         _uiState.update { it.copy(isLoading = true, pagoExitoso = false) }
 
@@ -361,7 +365,7 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
             nuevoEstadoPrestamo = nuevoEstadoPrestamo
         )
 
-        offlineDb.pagoDao().insertarPagoPendiente(pagoPendiente)
+        offlineDb.insertarPagoPendiente(pagoPendiente)
         CloudSyncWorker.encolarSincronizacionInmediata(ctx)
 
         _uiState.update { it.copy(isLoading = false, pagoExitoso = true) }
@@ -373,6 +377,16 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun redondear2(valor: Double): Double = Math.round(valor * 100.0) / 100.0
+
+    private fun formatearEstadoLegible(estadoRaw: String, saldo: Double = 1.0): String {
+        val limpio = estadoRaw.trim().uppercase()
+        return when {
+            limpio == "FINALIZADO" || saldo <= 0.01 -> "Finalizado"
+            limpio == "EN_MORA" || limpio == "EN MORA" -> "En mora"
+            limpio == "AL_DIA" || limpio == "AL DIA" -> "Al día"
+            else -> estadoRaw
+        }
+    }
 
     private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
@@ -392,7 +406,7 @@ class PagosViewModel(app: Application) : AndroidViewModel(app) {
                     val info = prestamoInfoMap[pId]
                     val montoTotal = info?.first ?: 0.0
                     val plazo = info?.second ?: pagosDelPrestamo.size
-                    val estado = info?.third ?: "FINALIZADO"
+                    val estado = info?.third ?: "Finalizado"
                     val tituloP = info?.fourth ?: "Préstamo"
 
                     PrestamoHistorialGroup(

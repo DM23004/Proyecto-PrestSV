@@ -52,8 +52,16 @@ class PrestamoGroupAdapter(
 
         holder.tvTitulo.text = grupo.tituloPrestamo
         holder.tvSubtitulo.text = "Monto: ${formatoMoneda.format(grupo.montoTotal)} • ${grupo.pagos.size} cuota(s)"
-        holder.tvBadge.text = grupo.estado
-        when (grupo.estado.lowercase(Locale.ROOT)) {
+
+        val estadoNormalizado = when (grupo.estado.trim().uppercase(Locale.ROOT)) {
+            "EN_MORA", "EN MORA" -> "En mora"
+            "FINALIZADO" -> "Finalizado"
+            "AL_DIA", "AL DIA", "AL DÍA" -> "Al día"
+            else -> grupo.estado
+        }
+
+        holder.tvBadge.text = estadoNormalizado
+        when (estadoNormalizado.lowercase(Locale.ROOT)) {
             "en mora" -> {
                 holder.tvBadge.setBackgroundResource(R.drawable.bg_status_en_mora)
                 holder.tvBadge.setTextColor(ContextCompat.getColor(context, R.color.error_text))

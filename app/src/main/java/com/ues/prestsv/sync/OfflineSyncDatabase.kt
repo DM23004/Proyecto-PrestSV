@@ -1,17 +1,17 @@
 package com.ues.prestsv.sync
 
-import android.content.ContentValues
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
 import com.ues.prestsv.pagos.PagoHistorialItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,7 +83,7 @@ data class PendingPagoLocal(
 )
 
 // ============================================================================
-// 2. INTERFACES DAO
+// 2. INTERFACES DAO DE ROOM
 // ============================================================================
 
 @Dao
@@ -109,6 +109,9 @@ interface ClienteLocalDao {
     @Query("SELECT * FROM pending_clientes WHERE adminId = :adminId")
     fun obtenerClientesPorAdmin(adminId: String): List<PendingClienteLocal>
 
+    @Query("SELECT * FROM pending_clientes")
+    fun obtenerTodosClientesPendientes(): List<PendingClienteLocal>
+
     @Query("DELETE FROM pending_clientes WHERE localId = :localId")
     fun eliminarClienteSincronizado(localId: String)
 }
@@ -120,6 +123,12 @@ interface PrestamoLocalDao {
 
     @Query("SELECT * FROM pending_prestamos WHERE adminId = :adminId")
     fun obtenerPrestamosPorAdmin(adminId: String): List<PendingPrestamoLocal>
+
+    @Query("SELECT * FROM pending_prestamos")
+    fun obtenerTodosPrestamosPendientes(): List<PendingPrestamoLocal>
+
+    @Query("UPDATE pending_prestamos SET clienteId = :newCloudClienteId WHERE clienteId = :oldLocalClienteId")
+    fun actualizarClienteId(oldLocalClienteId: String, newCloudClienteId: String)
 
     @Query("DELETE FROM pending_prestamos WHERE localId = :localId")
     fun eliminarPrestamoSincronizado(localId: String)
@@ -133,20 +142,54 @@ interface PagoLocalDao {
     @Query("SELECT * FROM pending_pagos WHERE adminId = :adminId")
     fun obtenerPagosPorAdmin(adminId: String): List<PendingPagoLocal>
 
+    @Query("SELECT * FROM pending_pagos")
+    fun obtenerTodosPagosPendientes(): List<PendingPagoLocal>
+
+    @Query("UPDATE pending_pagos SET clienteId = :newCloudClienteId WHERE clienteId = :oldLocalClienteId")
+    fun actualizarClienteId(oldLocalClienteId: String, newCloudClienteId: String)
+
+    @Query("UPDATE pending_pagos SET prestamoId = :nuevo WHERE prestamoId = :viejo")
+    fun actualizarPrestamoId(viejo: String, nuevo: String)
+
     @Query("DELETE FROM pending_pagos WHERE localId = :localId")
     fun eliminarPagoSincronizado(localId: String)
 }
 
 // ============================================================================
-// 3. BASE DE DATOS LOCAL
+// 3. BASE DE DATOS ROOM REAL (@Database)
 // ============================================================================
 
-class OfflineSyncDatabase private constructor(private val appContext: Context) :
-    SQLiteOpenHelper(appContext, "prestsv_room_offline.db", null, 2),
-    UsuarioLocalDao,
-    ClienteLocalDao,
-    PrestamoLocalDao,
-    PagoLocalDao {
+@Database(
+    entities = [
+        UsuarioLocalEntity::class,
+        PendingClienteLocal::class,
+        PendingPrestamoLocal::class,
+        PendingPagoLocal::class
+    ],
+    version = 3,
+    exportSchema = false
+)
+abstract class AppRoomDatabase : RoomDatabase() {
+    abstract fun usuarioDao(): UsuarioLocalDao
+    abstract fun clienteDao(): ClienteLocalDao
+    abstract fun prestamoDao(): PrestamoLocalDao
+    abstract fun pagoDao(): PagoLocalDao
+}
+
+// ============================================================================
+// 4. REPOSITORIO / FACHADA LOCAL COMPATIBLE CON TODA LA APP
+// ============================================================================
+
+class OfflineSyncDatabase private constructor(private val appContext: Context) {
+
+    private val roomDb: AppRoomDatabase = Room.databaseBuilder(
+        appContext,
+        AppRoomDatabase::class.java,
+        "prestsv_room_offline_v3.db"
+    )
+        .allowMainThreadQueries()
+        .fallbackToDestructiveMigration(dropAllTables = true)
+        .build()
 
     companion object {
         @Volatile
@@ -165,86 +208,10 @@ class OfflineSyncDatabase private constructor(private val appContext: Context) :
         }
     }
 
-    fun usuarioDao(): UsuarioLocalDao = this
-    fun clienteDao(): ClienteLocalDao = this
-    fun prestamoDao(): PrestamoLocalDao = this
-    fun pagoDao(): PagoLocalDao = this
-
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS usuarios_locales (
-                email TEXT PRIMARY KEY,
-                uid TEXT NOT NULL,
-                adminId TEXT NOT NULL,
-                passwordHash TEXT NOT NULL,
-                nombre TEXT NOT NULL,
-                rol TEXT NOT NULL
-            )
-            """.trimIndent()
-        )
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS pending_clientes (
-                localId TEXT PRIMARY KEY,
-                adminId TEXT NOT NULL,
-                nombreCompleto TEXT NOT NULL,
-                dui TEXT NOT NULL,
-                telefono TEXT NOT NULL,
-                direccion TEXT,
-                estadoGeneral TEXT NOT NULL
-            )
-            """.trimIndent()
-        )
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS pending_prestamos (
-                localId TEXT PRIMARY KEY,
-                adminId TEXT NOT NULL,
-                clienteId TEXT NOT NULL,
-                clienteNombre TEXT NOT NULL,
-                clienteDui TEXT NOT NULL,
-                clienteTelefono TEXT NOT NULL,
-                montoPrestado REAL NOT NULL,
-                tasaInteres REAL NOT NULL,
-                montoTotal REAL NOT NULL,
-                saldoPendiente REAL NOT NULL,
-                plazoMeses INTEGER NOT NULL,
-                fechaInicioMillis INTEGER NOT NULL,
-                diaPagoMensual INTEGER NOT NULL,
-                estado TEXT NOT NULL,
-                cuotasPagadas INTEGER NOT NULL,
-                cargoMoraFijo REAL NOT NULL
-            )
-            """.trimIndent()
-        )
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS pending_pagos (
-                localId TEXT PRIMARY KEY,
-                adminId TEXT NOT NULL,
-                prestamoId TEXT NOT NULL,
-                clienteId TEXT NOT NULL,
-                clienteNombre TEXT NOT NULL,
-                clienteDui TEXT NOT NULL,
-                montoPagado REAL NOT NULL,
-                cargoMoraPagado REAL NOT NULL,
-                tipoPago TEXT NOT NULL,
-                fechaPagoMillis INTEGER NOT NULL,
-                nuevoSaldoPrestamo REAL NOT NULL,
-                nuevasCuotasPagadas INTEGER NOT NULL,
-                nuevoEstadoPrestamo TEXT NOT NULL
-            )
-            """.trimIndent()
-        )
-    }
-
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        onCreate(db)
-    }
+    fun usuarioDao(): UsuarioLocalDao = roomDb.usuarioDao()
+    fun clienteDao(): ClienteLocalDao = roomDb.clienteDao()
+    fun prestamoDao(): PrestamoLocalDao = roomDb.prestamoDao()
+    fun pagoDao(): PagoLocalDao = roomDb.pagoDao()
 
     private fun adminActivoStr(): String? =
         SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(appContext)?.adminId?.toString()
@@ -253,238 +220,98 @@ class OfflineSyncDatabase private constructor(private val appContext: Context) :
         _pendientesCountFlow.value = contarTotalPendientes()
     }
 
-    override fun guardarUsuario(usuario: UsuarioLocalEntity) {
-        val cv = ContentValues().apply {
-            put("email", usuario.email.trim().lowercase())
-            put("uid", usuario.uid)
-            put("adminId", usuario.adminId)
-            put("passwordHash", usuario.passwordHash)
-            put("nombre", usuario.nombre)
-            put("rol", usuario.rol)
-        }
-        writableDatabase.insertWithOnConflict("usuarios_locales", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    // --- Usuarios ---
+    fun guardarUsuario(usuario: UsuarioLocalEntity) {
+        roomDb.usuarioDao().guardarUsuario(
+            usuario.copy(email = usuario.email.trim().lowercase())
+        )
     }
 
-    override fun obtenerPorEmail(email: String): UsuarioLocalEntity? {
-        val limpio = email.trim().lowercase()
-        readableDatabase.rawQuery(
-            "SELECT * FROM usuarios_locales WHERE email = ? LIMIT 1",
-            arrayOf(limpio)
-        ).use { c ->
-            if (c.moveToFirst()) {
-                return UsuarioLocalEntity(
-                    email = c.getString(c.getColumnIndexOrThrow("email")),
-                    uid = c.getString(c.getColumnIndexOrThrow("uid")),
-                    adminId = c.getString(c.getColumnIndexOrThrow("adminId")),
-                    passwordHash = c.getString(c.getColumnIndexOrThrow("passwordHash")),
-                    nombre = c.getString(c.getColumnIndexOrThrow("nombre")),
-                    rol = c.getString(c.getColumnIndexOrThrow("rol"))
-                )
-            }
-        }
-        return null
+    fun obtenerPorEmail(email: String): UsuarioLocalEntity? =
+        roomDb.usuarioDao().obtenerPorEmail(email.trim().lowercase())
+
+    fun obtenerTodos(): List<UsuarioLocalEntity> =
+        roomDb.usuarioDao().obtenerTodos()
+
+    fun eliminarUsuario(usuario: UsuarioLocalEntity) {
+        roomDb.usuarioDao().eliminarUsuario(usuario.copy(email = usuario.email.trim().lowercase()))
     }
 
-    override fun obtenerTodos(): List<UsuarioLocalEntity> {
-        val lista = mutableListOf<UsuarioLocalEntity>()
-        readableDatabase.rawQuery("SELECT * FROM usuarios_locales", null).use { c ->
-            while (c.moveToNext()) {
-                lista.add(
-                    UsuarioLocalEntity(
-                        email = c.getString(c.getColumnIndexOrThrow("email")),
-                        uid = c.getString(c.getColumnIndexOrThrow("uid")),
-                        adminId = c.getString(c.getColumnIndexOrThrow("adminId")),
-                        passwordHash = c.getString(c.getColumnIndexOrThrow("passwordHash")),
-                        nombre = c.getString(c.getColumnIndexOrThrow("nombre")),
-                        rol = c.getString(c.getColumnIndexOrThrow("rol"))
-                    )
-                )
-            }
-        }
-        return lista
-    }
-
-    override fun eliminarUsuario(usuario: UsuarioLocalEntity) {
-        writableDatabase.delete("usuarios_locales", "email = ?", arrayOf(usuario.email.trim().lowercase()))
-    }
-
-    override fun insertarClientePendiente(cliente: PendingClienteLocal) {
-        val cv = ContentValues().apply {
-            put("localId", cliente.localId)
-            put("adminId", cliente.adminId)
-            put("nombreCompleto", cliente.nombreCompleto)
-            put("dui", cliente.dui)
-            put("telefono", cliente.telefono)
-            put("direccion", cliente.direccion)
-            put("estadoGeneral", cliente.estadoGeneral)
-        }
-        writableDatabase.insertWithOnConflict("pending_clientes", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    // --- Clientes Pendientes ---
+    fun insertarClientePendiente(cliente: PendingClienteLocal) {
+        roomDb.clienteDao().insertarClientePendiente(cliente)
         actualizarContadorFlow()
     }
 
-    override fun obtenerClientesPorAdmin(adminId: String): List<PendingClienteLocal> =
-        obtenerClientesPendientes(adminId)
+    fun obtenerClientesPorAdmin(adminId: String): List<PendingClienteLocal> =
+        roomDb.clienteDao().obtenerClientesPorAdmin(adminId)
 
     fun obtenerClientesPendientes(adminIdFiltro: String? = adminActivoStr()): List<PendingClienteLocal> {
-        val lista = mutableListOf<PendingClienteLocal>()
-        val query = if (adminIdFiltro != null) {
-            readableDatabase.rawQuery("SELECT * FROM pending_clientes WHERE adminId = ?", arrayOf(adminIdFiltro))
+        return if (adminIdFiltro != null) {
+            roomDb.clienteDao().obtenerClientesPorAdmin(adminIdFiltro)
         } else {
-            readableDatabase.rawQuery("SELECT * FROM pending_clientes", null)
+            roomDb.clienteDao().obtenerTodosClientesPendientes()
         }
-        query.use { c ->
-            while (c.moveToNext()) {
-                lista.add(
-                    PendingClienteLocal(
-                        localId = c.getString(c.getColumnIndexOrThrow("localId")),
-                        adminId = c.getString(c.getColumnIndexOrThrow("adminId")),
-                        nombreCompleto = c.getString(c.getColumnIndexOrThrow("nombreCompleto")),
-                        dui = c.getString(c.getColumnIndexOrThrow("dui")),
-                        telefono = c.getString(c.getColumnIndexOrThrow("telefono")),
-                        direccion = c.getString(c.getColumnIndexOrThrow("direccion")),
-                        estadoGeneral = c.getString(c.getColumnIndexOrThrow("estadoGeneral"))
-                    )
-                )
-            }
-        }
-        return lista
     }
 
-    override fun eliminarClienteSincronizado(localId: String) {
-        writableDatabase.delete("pending_clientes", "localId = ?", arrayOf(localId))
+    fun eliminarClienteSincronizado(localId: String) {
+        roomDb.clienteDao().eliminarClienteSincronizado(localId)
         actualizarContadorFlow()
     }
 
     fun actualizarClienteIdEnDependencias(oldLocalClienteId: String, newCloudClienteId: String) {
-        val cvPrestamo = ContentValues().apply { put("clienteId", newCloudClienteId) }
-        writableDatabase.update("pending_prestamos", cvPrestamo, "clienteId = ?", arrayOf(oldLocalClienteId))
-
-        val cvPago = ContentValues().apply { put("clienteId", newCloudClienteId) }
-        writableDatabase.update("pending_pagos", cvPago, "clienteId = ?", arrayOf(oldLocalClienteId))
+        if (oldLocalClienteId == newCloudClienteId) return
+        roomDb.prestamoDao().actualizarClienteId(oldLocalClienteId, newCloudClienteId)
+        roomDb.pagoDao().actualizarClienteId(oldLocalClienteId, newCloudClienteId)
     }
 
-    override fun insertarPrestamoPendiente(prestamo: PendingPrestamoLocal) {
-        val cv = ContentValues().apply {
-            put("localId", prestamo.localId)
-            put("adminId", prestamo.adminId)
-            put("clienteId", prestamo.clienteId)
-            put("clienteNombre", prestamo.clienteNombre)
-            put("clienteDui", prestamo.clienteDui)
-            put("clienteTelefono", prestamo.clienteTelefono)
-            put("montoPrestado", prestamo.montoPrestado)
-            put("tasaInteres", prestamo.tasaInteres)
-            put("montoTotal", prestamo.montoTotal)
-            put("saldoPendiente", prestamo.saldoPendiente)
-            put("plazoMeses", prestamo.plazoMeses)
-            put("fechaInicioMillis", prestamo.fechaInicioMillis)
-            put("diaPagoMensual", prestamo.diaPagoMensual)
-            put("estado", prestamo.estado)
-            put("cuotasPagadas", prestamo.cuotasPagadas)
-            put("cargoMoraFijo", prestamo.cargoMoraFijo)
-        }
-        writableDatabase.insertWithOnConflict("pending_prestamos", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    // --- Préstamos Pendientes ---
+    fun insertarPrestamoPendiente(prestamo: PendingPrestamoLocal) {
+        roomDb.prestamoDao().insertarPrestamoPendiente(prestamo)
         actualizarContadorFlow()
     }
 
-    override fun obtenerPrestamosPorAdmin(adminId: String): List<PendingPrestamoLocal> =
-        obtenerPrestamosPendientes(adminId)
+    fun obtenerPrestamosPorAdmin(adminId: String): List<PendingPrestamoLocal> =
+        roomDb.prestamoDao().obtenerPrestamosPorAdmin(adminId)
 
     fun obtenerPrestamosPendientes(adminIdFiltro: String? = adminActivoStr()): List<PendingPrestamoLocal> {
-        val lista = mutableListOf<PendingPrestamoLocal>()
-        val query = if (adminIdFiltro != null) {
-            readableDatabase.rawQuery("SELECT * FROM pending_prestamos WHERE adminId = ?", arrayOf(adminIdFiltro))
+        return if (adminIdFiltro != null) {
+            roomDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdFiltro)
         } else {
-            readableDatabase.rawQuery("SELECT * FROM pending_prestamos", null)
+            roomDb.prestamoDao().obtenerTodosPrestamosPendientes()
         }
-        query.use { c ->
-            while (c.moveToNext()) {
-                lista.add(
-                    PendingPrestamoLocal(
-                        localId = c.getString(c.getColumnIndexOrThrow("localId")),
-                        adminId = c.getString(c.getColumnIndexOrThrow("adminId")),
-                        clienteId = c.getString(c.getColumnIndexOrThrow("clienteId")),
-                        clienteNombre = c.getString(c.getColumnIndexOrThrow("clienteNombre")),
-                        clienteDui = c.getString(c.getColumnIndexOrThrow("clienteDui")),
-                        clienteTelefono = c.getString(c.getColumnIndexOrThrow("clienteTelefono")),
-                        montoPrestado = c.getDouble(c.getColumnIndexOrThrow("montoPrestado")),
-                        tasaInteres = c.getDouble(c.getColumnIndexOrThrow("tasaInteres")),
-                        montoTotal = c.getDouble(c.getColumnIndexOrThrow("montoTotal")),
-                        saldoPendiente = c.getDouble(c.getColumnIndexOrThrow("saldoPendiente")),
-                        plazoMeses = c.getInt(c.getColumnIndexOrThrow("plazoMeses")),
-                        fechaInicioMillis = c.getLong(c.getColumnIndexOrThrow("fechaInicioMillis")),
-                        diaPagoMensual = c.getInt(c.getColumnIndexOrThrow("diaPagoMensual")),
-                        estado = c.getString(c.getColumnIndexOrThrow("estado")),
-                        cuotasPagadas = c.getInt(c.getColumnIndexOrThrow("cuotasPagadas")),
-                        cargoMoraFijo = c.getDouble(c.getColumnIndexOrThrow("cargoMoraFijo"))
-                    )
-                )
-            }
-        }
-        return lista
     }
 
-    override fun eliminarPrestamoSincronizado(localId: String) {
-        writableDatabase.delete("pending_prestamos", "localId = ?", arrayOf(localId))
+    fun eliminarPrestamoSincronizado(localId: String) {
+        roomDb.prestamoDao().eliminarPrestamoSincronizado(localId)
         actualizarContadorFlow()
     }
 
-    override fun insertarPagoPendiente(pago: PendingPagoLocal) {
-        val cv = ContentValues().apply {
-            put("localId", pago.localId)
-            put("adminId", pago.adminId)
-            put("prestamoId", pago.prestamoId)
-            put("clienteId", pago.clienteId)
-            put("clienteNombre", pago.clienteNombre)
-            put("clienteDui", pago.clienteDui)
-            put("montoPagado", pago.montoPagado)
-            put("cargoMoraPagado", pago.cargoMoraPagado)
-            put("tipoPago", pago.tipoPago)
-            put("fechaPagoMillis", pago.fechaPagoMillis)
-            put("nuevoSaldoPrestamo", pago.nuevoSaldoPrestamo)
-            put("nuevasCuotasPagadas", pago.nuevasCuotasPagadas)
-            put("nuevoEstadoPrestamo", pago.nuevoEstadoPrestamo)
-        }
-        writableDatabase.insertWithOnConflict("pending_pagos", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    // --- Pagos Pendientes ---
+    fun insertarPagoPendiente(pago: PendingPagoLocal) {
+        roomDb.pagoDao().insertarPagoPendiente(pago)
         actualizarContadorFlow()
     }
 
-    override fun obtenerPagosPorAdmin(adminId: String): List<PendingPagoLocal> =
-        obtenerPagosPendientes(adminId)
+    fun obtenerPagosPorAdmin(adminId: String): List<PendingPagoLocal> =
+        roomDb.pagoDao().obtenerPagosPorAdmin(adminId)
 
     fun obtenerPagosPendientes(adminIdFiltro: String? = adminActivoStr()): List<PendingPagoLocal> {
-        val lista = mutableListOf<PendingPagoLocal>()
-        val query = if (adminIdFiltro != null) {
-            readableDatabase.rawQuery("SELECT * FROM pending_pagos WHERE adminId = ?", arrayOf(adminIdFiltro))
+        return if (adminIdFiltro != null) {
+            roomDb.pagoDao().obtenerPagosPorAdmin(adminIdFiltro)
         } else {
-            readableDatabase.rawQuery("SELECT * FROM pending_pagos", null)
+            roomDb.pagoDao().obtenerTodosPagosPendientes()
         }
-        query.use { c ->
-            while (c.moveToNext()) {
-                lista.add(
-                    PendingPagoLocal(
-                        localId = c.getString(c.getColumnIndexOrThrow("localId")),
-                        adminId = c.getString(c.getColumnIndexOrThrow("adminId")),
-                        prestamoId = c.getString(c.getColumnIndexOrThrow("prestamoId")),
-                        clienteId = c.getString(c.getColumnIndexOrThrow("clienteId")),
-                        clienteNombre = c.getString(c.getColumnIndexOrThrow("clienteNombre")),
-                        clienteDui = c.getString(c.getColumnIndexOrThrow("clienteDui")),
-                        montoPagado = c.getDouble(c.getColumnIndexOrThrow("montoPagado")),
-                        cargoMoraPagado = c.getDouble(c.getColumnIndexOrThrow("cargoMoraPagado")),
-                        tipoPago = c.getString(c.getColumnIndexOrThrow("tipoPago")),
-                        fechaPagoMillis = c.getLong(c.getColumnIndexOrThrow("fechaPagoMillis")),
-                        nuevoSaldoPrestamo = c.getDouble(c.getColumnIndexOrThrow("nuevoSaldoPrestamo")),
-                        nuevasCuotasPagadas = c.getInt(c.getColumnIndexOrThrow("nuevasCuotasPagadas")),
-                        nuevoEstadoPrestamo = c.getString(c.getColumnIndexOrThrow("nuevoEstadoPrestamo"))
-                    )
-                )
-            }
-        }
-        return lista
     }
 
-    override fun eliminarPagoSincronizado(localId: String) {
-        writableDatabase.delete("pending_pagos", "localId = ?", arrayOf(localId))
+    fun eliminarPagoSincronizado(localId: String) {
+        roomDb.pagoDao().eliminarPagoSincronizado(localId)
         actualizarContadorFlow()
+    }
+
+    fun actualizarPrestamoIdEnPagos(viejo: String, nuevo: String) {
+        if (viejo == nuevo) return
+        roomDb.pagoDao().actualizarPrestamoId(viejo, nuevo)
     }
 
     fun contarTotalPendientes(): Int {
@@ -651,8 +478,4 @@ class OfflineSyncDatabase private constructor(private val appContext: Context) :
         return lista
     }
 
-    fun actualizarPrestamoIdEnPagos(viejo: String, nuevo: String) {
-        val cv = ContentValues().apply { put("prestamoId", nuevo) }
-        writableDatabase.update("pending_pagos", cv, "prestamoId = ?", arrayOf(viejo))
-    }
 }

@@ -13,22 +13,18 @@ import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.setFragmentResult
-import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.dataconnect.OptionalVariable
 import com.hbb20.CountryCodePicker
 import com.ues.prestsv.R
-import com.ues.prestsv.dataconnect.CreateClienteMutation
-import com.ues.prestsv.dataconnect.PrestsvConnector
-import com.ues.prestsv.dataconnect.execute
-import com.ues.prestsv.dataconnect.instance
-import com.ues.prestsv.dataconnect.ref
+import com.ues.prestsv.sync.ClienteRequest
 import com.ues.prestsv.sync.CloudSyncWorker
 import com.ues.prestsv.sync.OfflineSyncDatabase
 import com.ues.prestsv.sync.PendingClienteLocal
+import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -42,9 +38,6 @@ class CrearClienteDialogFragment : DialogFragment() {
     private lateinit var actvEstado: AutoCompleteTextView
     private lateinit var btnGuardar: MaterialButton
     private lateinit var btnCancelar: MaterialButton
-
-    private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
-    private lateinit var connector: PrestsvConnector
 
     companion object {
         const val REQUEST_KEY = "crear_cliente_request"
@@ -65,8 +58,6 @@ class CrearClienteDialogFragment : DialogFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-
-        connector = PrestsvConnector.instance
 
         inicializarVistas(view)
         configurarFormatosYValidaciones()
@@ -141,7 +132,7 @@ class CrearClienteDialogFragment : DialogFragment() {
     }
 
     private fun guardarCliente() {
-        val ctx = requireContext()
+        val appCtx = requireContext().applicationContext
         val nombre = etNombreCompleto.text?.toString()?.trim().orEmpty()
         val dui = etDui.text?.toString()?.trim().orEmpty()
         val telefonoInput = etTelefono.text?.toString()?.trim().orEmpty()
@@ -164,17 +155,17 @@ class CrearClienteDialogFragment : DialogFragment() {
         }
 
         val telefonoCompleto = ccp.fullNumberWithPlus
-        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(appCtx)
         val adminIdStr = cuentaLocal?.adminId?.toString()
 
         if (adminIdStr.isNullOrEmpty()) {
-            Toast.makeText(ctx, "Sin sesión activa de administrador", Toast.LENGTH_SHORT).show()
+            Toast.makeText(appCtx, "Sin sesión activa de administrador", Toast.LENGTH_SHORT).show()
             return
         }
 
         btnGuardar.isEnabled = false
 
-        val offlineDb = OfflineSyncDatabase.getInstance(ctx)
+        val offlineDb = OfflineSyncDatabase.getInstance(appCtx)
         val duiLimpio = dui.replace("-", "").trim()
         val todosLocales = offlineDb.obtenerSnapshotClientes() + offlineDb.obtenerClientesPendientes()
 
@@ -199,37 +190,28 @@ class CrearClienteDialogFragment : DialogFragment() {
             )
         )
 
-        // 2. Subida en segundo plano / inmediata
-        if (SessionAndOfflineAuthManager.hayInternet(ctx)) {
-            lifecycleScope.launch {
+        // 2. Subida en segundo plano a la API REST en EC2 (no se cancela al cerrar el diálogo)
+        if (SessionAndOfflineAuthManager.hayInternet(appCtx)) {
+            CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val adminUuid = UUID.fromString(adminIdStr)
-                    val dirOpt = if (direccion.isNotBlank()) {
-                        OptionalVariable.Value(direccion)
-                    } else {
-                        OptionalVariable.Undefined
-                    }
-
-                    val vars = CreateClienteMutation.Variables(
-                        adminId = adminUuid,
-                        nombreCompleto = nombre,
-                        dui = dui,
-                        telefono = telefonoCompleto,
-                        direccion = dirOpt,
-                        estadoGeneral = estado
+                    val res = PrestsvApiClient.api.putCliente(
+                        id = nuevoLocalId,
+                        body = ClienteRequest(
+                            nombreCompleto = nombre,
+                            dui = dui,
+                            telefono = telefonoCompleto,
+                            direccion = direccion.ifEmpty { null },
+                            estadoGeneral = estado
+                        )
                     )
-                    val res = connector.createCliente.ref(vars).execute()
-                    val cloudId = res.data.cliente_insert.id.toString()
-
-                    offlineDb.actualizarClienteIdEnDependencias(nuevoLocalId, cloudId)
+                    offlineDb.actualizarClienteIdEnDependencias(nuevoLocalId, res.id)
                     offlineDb.eliminarClienteSincronizado(nuevoLocalId)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                    CloudSyncWorker.encolarSincronizacionInmediata(ctx)
+                } catch (_: Exception) {
+                    CloudSyncWorker.encolarSincronizacionInmediata(appCtx)
                 }
             }
         } else {
-            CloudSyncWorker.encolarSincronizacionInmediata(ctx)
+            CloudSyncWorker.encolarSincronizacionInmediata(appCtx)
         }
 
         setFragmentResult(REQUEST_KEY, bundleOf(RESULT_KEY_EXITO to true))
