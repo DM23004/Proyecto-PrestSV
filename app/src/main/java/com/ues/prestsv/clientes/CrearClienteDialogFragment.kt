@@ -22,7 +22,12 @@ import com.ues.prestsv.R
 import com.ues.prestsv.dataconnect.PrestsvConnector
 import com.ues.prestsv.dataconnect.execute
 import com.ues.prestsv.dataconnect.instance
+import com.ues.prestsv.sync.CloudSyncWorker
+import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PendingClienteLocal
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class CrearClienteDialogFragment : DialogFragment() {
 
@@ -85,7 +90,6 @@ class CrearClienteDialogFragment : DialogFragment() {
         btnGuardar = view.findViewById(R.id.btnGuardarCliente)
         btnCancelar = view.findViewById(R.id.btnCancelar)
 
-        // Configura idioma español y colores dinámicos para Modo Claro y Oscuro
         val textColor = ContextCompat.getColor(requireContext(), R.color.text_primary)
         val surfaceColor = ContextCompat.getColor(requireContext(), R.color.surface)
         ccp.changeDefaultLanguage(CountryCodePicker.Language.SPANISH)
@@ -95,7 +99,6 @@ class CrearClienteDialogFragment : DialogFragment() {
         ccp.setDialogTextColor(textColor)
         ccp.setDialogSearchEditTextTintColor(textColor)
 
-        // Vincula el selector con el EditText para validar y formatear el número
         ccp.registerCarrierNumberEditText(etTelefono)
     }
 
@@ -135,6 +138,7 @@ class CrearClienteDialogFragment : DialogFragment() {
     }
 
     private fun guardarCliente() {
+        val ctx = requireContext()
         val nombre = etNombreCompleto.text?.toString()?.trim().orEmpty()
         val dui = etDui.text?.toString()?.trim().orEmpty()
         val telefonoInput = etTelefono.text?.toString()?.trim().orEmpty()
@@ -151,39 +155,66 @@ class CrearClienteDialogFragment : DialogFragment() {
             return
         }
 
-        if (telefonoInput.isEmpty()) {
-            etTelefono.error = "El teléfono es obligatorio"
-            return
-        }
-
-        if (!ccp.isValidFullNumber) {
+        if (telefonoInput.isEmpty() || !ccp.isValidFullNumber) {
             etTelefono.error = "Ingresa un número de teléfono válido"
             return
         }
 
         val telefonoCompleto = ccp.fullNumberWithPlus
-
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
         val usuario = auth.currentUser
-        if (usuario == null) {
-            Toast.makeText(requireContext(), "Sin sesión activa", Toast.LENGTH_SHORT).show()
+
+        if (usuario == null && cuentaLocal == null) {
+            Toast.makeText(ctx, "Sin sesión activa", Toast.LENGTH_SHORT).show()
             return
         }
 
         btnGuardar.isEnabled = false
 
+        // MODO OFFLINE -> Guardar en cola local temporal
+        if (!SessionAndOfflineAuthManager.hayInternet(ctx)) {
+            val adminIdStr = cuentaLocal?.adminId?.toString() ?: return
+            val offlineDb = OfflineSyncDatabase.getInstance(ctx)
+            val duiLimpio = dui.replace("-", "").trim()
+
+            val todosLocales = offlineDb.obtenerSnapshotClientes() + offlineDb.obtenerClientesPendientes()
+            if (todosLocales.any { it.dui.replace("-", "").trim() == duiLimpio }) {
+                etDui.error = "Este DUI ya se encuentra registrado"
+                btnGuardar.isEnabled = true
+                return
+            }
+
+            offlineDb.insertarClientePendiente(
+                PendingClienteLocal(
+                    localId = UUID.randomUUID().toString(),
+                    adminId = adminIdStr,
+                    nombreCompleto = nombre,
+                    dui = dui,
+                    telefono = telefonoCompleto,
+                    direccion = direccion.ifEmpty { null },
+                    estadoGeneral = estado
+                )
+            )
+            CloudSyncWorker.encolarSincronizacionInmediata(ctx)
+            Toast.makeText(ctx, "Cliente guardado en local (se subirá al conectar)", Toast.LENGTH_SHORT).show()
+            setFragmentResult(REQUEST_KEY, bundleOf(RESULT_KEY_EXITO to true))
+            dismiss()
+            return
+        }
+
+        // MODO ONLINE -> Guardar directo en Firebase Data Connect
         lifecycleScope.launch {
             try {
-                // 1. Obtener ID de usuario Administrador
-                val userResponse = connector.getUserByUid.execute(uid = usuario.uid)
+                val uid = usuario?.uid ?: cuentaLocal?.uid.orEmpty()
+                val userResponse = connector.getUserByUid.execute(uid = uid)
                 val userData = userResponse.data?.users?.firstOrNull()
 
                 if (userData == null) {
-                    Toast.makeText(requireContext(), "Usuario no encontrado", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Usuario no encontrado", Toast.LENGTH_SHORT).show()
                     btnGuardar.isEnabled = true
                     return@launch
                 }
 
-                // 2. Verificar si el DUI ya existe registrado para este Administrador
                 val clientesExistentesResponse = connector.getClientesByAdmin.execute(adminId = userData.id)
                 val clientesExistentes = clientesExistentesResponse.data?.clientes ?: emptyList()
 
@@ -198,7 +229,6 @@ class CrearClienteDialogFragment : DialogFragment() {
                     return@launch
                 }
 
-                // 3. Crear cliente incluyendo la dirección
                 connector.createCliente.execute(
                     adminId = userData.id,
                     nombreCompleto = nombre,
@@ -209,13 +239,13 @@ class CrearClienteDialogFragment : DialogFragment() {
                     this.direccion = direccion.ifEmpty { null }
                 }
 
-                Toast.makeText(requireContext(), "Cliente registrado exitosamente", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Cliente registrado exitosamente", Toast.LENGTH_SHORT).show()
                 setFragmentResult(REQUEST_KEY, bundleOf(RESULT_KEY_EXITO to true))
                 dismiss()
 
             } catch (e: Exception) {
                 e.printStackTrace()
-                Toast.makeText(requireContext(), "Error al guardar el cliente", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Error al guardar el cliente", Toast.LENGTH_SHORT).show()
                 btnGuardar.isEnabled = true
             }
         }

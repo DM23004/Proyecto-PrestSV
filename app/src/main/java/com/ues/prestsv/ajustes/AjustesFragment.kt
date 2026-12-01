@@ -36,6 +36,7 @@ import com.google.android.material.textfield.TextInputLayout
 import com.ues.prestsv.R
 import com.ues.prestsv.auth.LoginActivity
 import com.ues.prestsv.notifications.CobroNotificationWorker
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
@@ -103,7 +104,36 @@ class AjustesFragment : Fragment() {
         setupListeners()
         observeViewModel()
         viewModel.cargarPerfil()
+
+        // Sincronización en tiempo real del indicador inferior basado en la cola de Room y la red
+        viewLifecycleOwner.lifecycleScope.launch {
+            com.ues.prestsv.sync.OfflineSyncDatabase.pendientesCountFlow.collectLatest { pendientes ->
+                actualizarEstadoSincronizacionUI(pendientes)
+            }
+        }
     }
+
+    private fun actualizarEstadoSincronizacionUI(pendientes: Int) {
+        val viewRoot = view ?: return
+        val tvSync = viewRoot.findViewById<TextView>(R.id.tvEstadoSincronizacionFooter) ?: return
+        val hayNet = SessionAndOfflineAuthManager.hayInternet(requireContext())
+
+        when {
+            !hayNet -> {
+                tvSync.text = "● Modo Offline (Sin conexión)"
+                tvSync.setTextColor(ContextCompat.getColor(requireContext(), R.color.error_text))
+            }
+            pendientes > 0 -> {
+                tvSync.text = "↻ Sincronizando $pendientes registro(s)..."
+                tvSync.setTextColor(ContextCompat.getColor(requireContext(), R.color.badge_role_text))
+            }
+            else -> {
+                tvSync.text = "● Sincronizado Cloud API REST - En Línea"
+                tvSync.setTextColor(ContextCompat.getColor(requireContext(), R.color.success_text))
+            }
+        }
+    }
+
 
     override fun onResume() {
         super.onResume()
@@ -234,7 +264,6 @@ class AjustesFragment : Fragment() {
         et.setText(tvNombreAdmin.text)
         et.setSelection(et.text?.length ?: 0)
 
-        // Usamos el estilo R.style.Theme_PrestSV_Dialog
         val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.Theme_PrestSV_Dialog)
             .setView(dialogView)
             .setNegativeButton("Cancelar", null)
@@ -267,7 +296,6 @@ class AjustesFragment : Fragment() {
         val etConfirmar = dialogView.findViewById<TextInputEditText>(R.id.etPasswordConfirmar)
         val tvError = dialogView.findViewById<TextView>(R.id.tvErrorPassword)
 
-        // Usamos el estilo R.style.Theme_PrestSV_Dialog
         val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.Theme_PrestSV_Dialog)
             .setView(dialogView)
             .setNegativeButton("Cancelar", null)
@@ -377,6 +405,8 @@ class AjustesFragment : Fragment() {
 
     private fun cerrarSesionYRedirigir() {
         viewModel.cerrarSesion()
+        SessionAndOfflineAuthManager.limpiarDatosLocalesAlCerrarSesion(requireContext())
+        SessionAndOfflineAuthManager.isSessionActiveInRam = false
 
         val intent = Intent(requireContext(), LoginActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK

@@ -212,40 +212,96 @@ class ClientesFragment : Fragment() {
     }
 
     private fun cargarClientes() {
+        val ctx = context ?: return
+        val offlineDb = com.ues.prestsv.sync.OfflineSyncDatabase.getInstance(ctx)
+        val cuentaLocal = com.ues.prestsv.sync.SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
         val usuario = auth.currentUser
-        if (usuario == null) {
+
+        if (usuario == null && cuentaLocal == null) {
             mostrarMensaje("No hay una sesión activa.")
             return
         }
 
         lifecycleScope.launch {
             try {
-                val userResponse = connector.getUserByUid.execute(uid = usuario.uid)
-                val userData = userResponse.data?.users?.firstOrNull()
+                if (com.ues.prestsv.sync.SessionAndOfflineAuthManager.hayInternet(ctx) && usuario != null) {
+                    val userResponse = connector.getUserByUid.execute(uid = usuario.uid)
+                    val userData = userResponse.data?.users?.firstOrNull() ?: return@launch
 
-                if (userData == null) {
-                    mostrarMensaje("No se encontró tu usuario en el sistema.")
-                    return@launch
-                }
+                    val clientesResponse = connector.getClientesByAdmin.execute(adminId = userData.id)
+                    val remotos = clientesResponse.data?.clientes ?: emptyList()
 
-                val clientesResponse = connector.getClientesByAdmin.execute(adminId = userData.id)
-
-                todosLosClientes = clientesResponse.data?.clientes?.map { clienteData ->
-                    Cliente(
-                        id = clienteData.id.toString(),
-                        nombreCompleto = clienteData.nombreCompleto,
-                        dui = clienteData.dui,
-                        telefono = clienteData.telefono,
-                        direccion = clienteData.direccion,
-                        estadoGeneral = clienteData.estadoGeneral
+                    // Guardar snapshot para consulta offline
+                    offlineDb.guardarSnapshotClientes(
+                        remotos.map { c ->
+                            com.ues.prestsv.sync.PendingClienteLocal(
+                                localId = c.id.toString(),
+                                adminId = userData.id.toString(),
+                                nombreCompleto = c.nombreCompleto,
+                                dui = c.dui,
+                                telefono = c.telefono,
+                                direccion = c.direccion,
+                                estadoGeneral = c.estadoGeneral
+                            )
+                        }
                     )
-                } ?: emptyList()
+
+                    val listaNube = remotos.map { clienteData ->
+                        Cliente(
+                            id = clienteData.id.toString(),
+                            nombreCompleto = clienteData.nombreCompleto,
+                            dui = clienteData.dui,
+                            telefono = clienteData.telefono,
+                            direccion = clienteData.direccion,
+                            estadoGeneral = clienteData.estadoGeneral
+                        )
+                    }
+
+                    val listaPendientes = offlineDb.obtenerClientesPendientes().map { p ->
+                        Cliente(
+                            id = p.localId,
+                            nombreCompleto = p.nombreCompleto,
+                            dui = p.dui,
+                            telefono = p.telefono,
+                            direccion = p.direccion,
+                            estadoGeneral = p.estadoGeneral
+                        )
+                    }
+
+                    todosLosClientes = (listaPendientes + listaNube).distinctBy { it.dui }
+                } else {
+                    // MODO OFFLINE
+                    val combinados = (offlineDb.obtenerClientesPendientes() + offlineDb.obtenerSnapshotClientes())
+                        .distinctBy { it.dui }
+                    todosLosClientes = combinados.map { c ->
+                        Cliente(
+                            id = c.localId,
+                            nombreCompleto = c.nombreCompleto,
+                            dui = c.dui,
+                            telefono = c.telefono,
+                            direccion = c.direccion,
+                            estadoGeneral = c.estadoGeneral
+                        )
+                    }
+                }
 
                 aplicarFiltros()
 
             } catch (e: Exception) {
-                e.printStackTrace()
-                mostrarMensaje("No fue posible cargar los clientes.")
+                // Fallback a datos locales si cae la red a mitad de consulta
+                val combinados = (offlineDb.obtenerClientesPendientes() + offlineDb.obtenerSnapshotClientes())
+                    .distinctBy { it.dui }
+                todosLosClientes = combinados.map { c ->
+                    Cliente(
+                        id = c.localId,
+                        nombreCompleto = c.nombreCompleto,
+                        dui = c.dui,
+                        telefono = c.telefono,
+                        direccion = c.direccion,
+                        estadoGeneral = c.estadoGeneral
+                    )
+                }
+                aplicarFiltros()
             }
         }
     }

@@ -13,8 +13,6 @@ import com.ues.prestsv.R
 import com.ues.prestsv.databinding.FragmentInicioBinding
 import com.ues.prestsv.prestamos.PrestamosAdapter
 import com.ues.prestsv.prestamos.PrestamosClienteDialogFragment
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 class InicioFragment : Fragment() {
@@ -37,9 +35,6 @@ class InicioFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        val formatoFecha = SimpleDateFormat("dd 'de' MMMM, yyyy", Locale("es", "ES"))
-        binding.tvFechaHeader.text = formatoFecha.format(Date()).replaceFirstChar { it.uppercase() }
-
         setupRecyclerView()
         setupFiltroOrdenDirecto()
         setupPaginacionListeners()
@@ -49,7 +44,6 @@ class InicioFragment : Fragment() {
     }
 
     private fun setupRecyclerView() {
-        // Reutiliza el adaptador agrupado de clientes de Préstamos
         prestamosAdapter = PrestamosAdapter(emptyList()) { grupoCliente ->
             val dialog = PrestamosClienteDialogFragment.newInstance(grupoCliente)
             dialog.setOnPrestamoActualizadoListener {
@@ -64,7 +58,6 @@ class InicioFragment : Fragment() {
     }
 
     private fun setupFiltroOrdenDirecto() {
-        // Al tocar el botón cambia directamente de criterio sin abrir menús flotantes
         binding.btnFiltroOrden.setOnClickListener {
             viewModel.ciclarOrden()
         }
@@ -113,7 +106,6 @@ class InicioFragment : Fragment() {
             mora = state.porcentajeMora.toFloat()
         )
 
-        // Actualizar texto del botón de orden con la flecha
         binding.btnFiltroOrden.text = "${state.criterioOrden} ⇅"
 
         if (state.totalPrestamos == 0) {

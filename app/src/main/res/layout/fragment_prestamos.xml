@@ -60,7 +60,7 @@
                 android:layout_height="match_parent"
                 android:layout_marginStart="10dp"
                 android:background="@android:color/transparent"
-                android:hint="Buscar por cliente, DUI o código..."
+                android:hint="Buscar por DUI, cliente ..."
                 android:imeOptions="actionSearch"
                 android:inputType="text"
                 android:singleLine="true"

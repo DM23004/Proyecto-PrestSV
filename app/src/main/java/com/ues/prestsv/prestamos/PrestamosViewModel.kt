@@ -1,34 +1,49 @@
 package com.ues.prestsv.prestamos
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.dataconnect.*
 import com.ues.prestsv.dataconnect.*
+import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PendingPrestamoLocal
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
 
-class PrestamosViewModel : ViewModel() {
+class PrestamosViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _uiState = MutableStateFlow(PrestamosUiState())
     val uiState: StateFlow<PrestamosUiState> = _uiState.asStateFlow()
 
     private val auth = FirebaseAuth.getInstance()
     private val connector = PrestsvConnector.instance
+    private val offlineDb = OfflineSyncDatabase.getInstance(app)
 
     init {
+        // Escuchar cambios en la cola local para actualizar la UI automáticamente al sincronizar
+        viewModelScope.launch {
+            OfflineSyncDatabase.pendientesCountFlow.collectLatest {
+                cargarPrestamos()
+            }
+        }
         cargarPrestamos()
     }
 
     fun cargarPrestamos() {
+        val ctx = getApplication<Application>()
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
         val currentUser = auth.currentUser
-        if (currentUser == null) {
+
+        if (currentUser == null && cuentaLocal == null) {
             _uiState.update { it.copy(error = "No hay usuario autenticado", isLoading = false) }
             return
         }
@@ -37,78 +52,98 @@ class PrestamosViewModel : ViewModel() {
             _uiState.update { it.copy(isLoading = true, error = null) }
             try {
                 var adminUuid = _uiState.value.adminId
-                if (adminUuid == null) {
-                    val userQuery = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-                    val usuarioDb = userQuery.data.users.firstOrNull()
+                val adminIdStr: String
 
-                    if (usuarioDb == null) {
-                        _uiState.update {
-                            it.copy(isLoading = false, error = "Usuario no registrado en la base de datos")
-                        }
+                if (adminUuid == null) {
+                    if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
+                        try {
+                            val userQuery = connector.getUserByUid.ref(uid = currentUser.uid).execute()
+                            val usuarioDb = userQuery.data.users.firstOrNull()
+                            if (usuarioDb != null) {
+                                adminUuid = usuarioDb.id
+                            }
+                        } catch (_: Exception) {}
+                    }
+                    if (adminUuid == null) {
+                        adminUuid = cuentaLocal?.adminId
+                    }
+                    if (adminUuid == null) {
+                        _uiState.update { it.copy(isLoading = false, error = "Usuario no registrado en la base de datos") }
                         return@launch
                     }
-                    adminUuid = usuarioDb.id
                     _uiState.update { it.copy(adminId = adminUuid) }
                 }
 
-                // 1. Obtener IDs de clientes inactivos para ocultar todos sus registros
-                val clientesRes = connector.getClientesByAdmin.ref(adminId = adminUuid).execute()
-                val clientesInactivosIds = clientesRes.data.clientes
+                adminIdStr = adminUuid.toString()
+
+                // 1. CARGA ONLINE CON RESPALDO EN ROOM
+                if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
+                    try {
+                        val clientesRes = connector.getClientesByAdmin.ref(adminId = adminUuid).execute()
+                        val clientesRemotos = clientesRes.data.clientes
+                        val clientesInactivosIds = clientesRemotos
+                            .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
+                            .map { it.id.toString() }
+                            .toSet()
+
+                        val prestamosResponse = connector.getPrestamosDashboard.ref(adminId = adminUuid).execute()
+                        val prestamosRemotos = prestamosResponse.data.prestamos
+
+                        // Guardar snapshot local para consulta offline
+                        val snapshotPrestamos = prestamosRemotos.map { p ->
+                            val fechaMillis = try {
+                                p.fechaInicio.toDate().time
+                            } catch (_: Exception) {
+                                System.currentTimeMillis()
+                            }
+                            PendingPrestamoLocal(
+                                localId = p.id.toString(),
+                                adminId = adminIdStr,
+                                clienteId = p.cliente.id.toString(),
+                                clienteNombre = p.cliente.nombreCompleto,
+                                clienteDui = p.cliente.dui,
+                                clienteTelefono = p.cliente.telefono,
+                                montoPrestado = p.montoPrestado,
+                                tasaInteres = p.tasaInteres,
+                                montoTotal = p.montoTotal,
+                                saldoPendiente = p.saldoPendiente,
+                                plazoMeses = p.plazoMeses,
+                                fechaInicioMillis = fechaMillis,
+                                diaPagoMensual = p.diaPagoMensual,
+                                estado = p.estado,
+                                cuotasPagadas = p.cuotasPagadas ?: 0,
+                                cargoMoraFijo = p.cargoMoraFijo ?: 0.0
+                            )
+                        }
+                        offlineDb.guardarSnapshotPrestamos(snapshotPrestamos)
+
+                        // Combinar remotos + pendientes locales en Room
+                        val pendientes = offlineDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdStr)
+                        val todosCombinados = (pendientes + snapshotPrestamos)
+                            .distinctBy { it.localId }
+                            .filter { it.clienteId !in clientesInactivosIds }
+
+                        procesarYMapearPrestamos(todosCombinados, adminIdStr)
+                        return@launch
+                    } catch (_: Exception) {
+                        // Fallback a local si falla la red a mitad de consulta
+                    }
+                }
+
+                // 2. CARGA OFFLINE DESDE ROOM Y SNAPSHOTS
+                val clientesLocales = offlineDb.clienteDao().obtenerClientesPorAdmin(adminIdStr) +
+                        offlineDb.obtenerSnapshotClientes(adminIdStr)
+                val inactivosIds = clientesLocales
                     .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
-                    .map { it.id }
+                    .map { it.localId }
                     .toSet()
 
-                // 2. Obtener préstamos filtrando los clientes inactivos
-                val prestamosResponse = connector.getPrestamosDashboard.ref(adminId = adminUuid).execute()
-                val listaRaw = prestamosResponse.data.prestamos.filter { p ->
-                    p.cliente.id !in clientesInactivosIds
-                }
+                val prestamosLocales = (offlineDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdStr) +
+                        offlineDb.obtenerSnapshotPrestamos(adminIdStr))
+                    .distinctBy { it.localId }
+                    .filter { it.clienteId !in inactivosIds }
 
-                val formatoFecha = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
-
-                val listaMapeada = listaRaw.map { p ->
-                    val estadoUpper = p.estado.trim().uppercase()
-                    val esFinalizado = estadoUpper == "FINALIZADO" || p.saldoPendiente <= 0.01
-
-                    val estadoLegible = when {
-                        esFinalizado -> "Finalizado"
-                        estadoUpper == "AL_DIA" || estadoUpper == "AL DIA" -> "Al día"
-                        estadoUpper == "EN_MORA" || estadoUpper == "EN MORA" -> "En mora"
-                        else -> p.estado
-                    }
-
-                    val fechaStr = try {
-                        formatoFecha.format(p.fechaInicio.toDate())
-                    } catch (_: Exception) {
-                        "Reciente"
-                    }
-
-                    val cuotasPagadasReales = if (esFinalizado) {
-                        p.plazoMeses
-                    } else {
-                        (p.cuotasPagadas ?: 0).coerceAtMost(p.plazoMeses)
-                    }
-
-                    PrestamoItem(
-                        id = p.id.toString(),
-                        clienteId = p.cliente.id.toString(),
-                        clienteNombre = p.cliente.nombreCompleto,
-                        clienteDui = p.cliente.dui,
-                        clienteTelefono = p.cliente.telefono,
-                        montoPrestado = p.montoPrestado,
-                        tasaInteres = p.tasaInteres,
-                        montoTotal = p.montoTotal,
-                        saldoPendiente = if (esFinalizado) 0.0 else p.saldoPendiente.coerceAtLeast(0.0),
-                        cuotasTotales = p.plazoMeses,
-                        cuotasPagadas = cuotasPagadasReales,
-                        diaPagoMensual = p.diaPagoMensual,
-                        fechaInicioTexto = fechaStr,
-                        estado = estadoLegible
-                    )
-                }
-
-                _uiState.update { it.copy(prestamos = listaMapeada, isLoading = false) }
-                aplicarFiltrosYPaginacion()
+                procesarYMapearPrestamos(prestamosLocales, adminIdStr)
 
             } catch (e: Exception) {
                 _uiState.update {
@@ -116,6 +151,66 @@ class PrestamosViewModel : ViewModel() {
                 }
             }
         }
+    }
+
+    private fun procesarYMapearPrestamos(
+        listaRaw: List<PendingPrestamoLocal>,
+        adminIdStr: String
+    ) {
+        val pagosPendientesPorPrestamo = offlineDb.pagoDao()
+            .obtenerPagosPorAdmin(adminIdStr)
+            .groupBy { it.prestamoId }
+
+        val formatoFecha = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+
+        val listaMapeada = listaRaw.map { p ->
+            val ultimoPagoLocal = pagosPendientesPorPrestamo[p.localId]?.maxByOrNull { it.fechaPagoMillis }
+            val estadoEfectivo = ultimoPagoLocal?.nuevoEstadoPrestamo ?: p.estado
+            val saldoEfectivo = ultimoPagoLocal?.nuevoSaldoPrestamo ?: p.saldoPendiente
+            val cuotasEfectivas = ultimoPagoLocal?.nuevasCuotasPagadas ?: p.cuotasPagadas
+
+            val estadoUpper = estadoEfectivo.trim().uppercase()
+            val esFinalizado = estadoUpper == "FINALIZADO" || saldoEfectivo <= 0.01
+
+            val estadoLegible = when {
+                esFinalizado -> "Finalizado"
+                estadoUpper == "AL_DIA" || estadoUpper == "AL DIA" -> "Al día"
+                estadoUpper == "EN_MORA" || estadoUpper == "EN MORA" -> "En mora"
+                else -> estadoEfectivo
+            }
+
+            val fechaStr = try {
+                formatoFecha.format(Date(p.fechaInicioMillis))
+            } catch (_: Exception) {
+                "Reciente"
+            }
+
+            val cuotasPagadasReales = if (esFinalizado) {
+                p.plazoMeses
+            } else {
+                cuotasEfectivas.coerceAtMost(p.plazoMeses)
+            }
+
+            PrestamoItem(
+                id = p.localId,
+                clienteId = p.clienteId,
+                clienteNombre = p.clienteNombre,
+                clienteDui = p.clienteDui,
+                clienteTelefono = p.clienteTelefono,
+                montoPrestado = p.montoPrestado,
+                tasaInteres = p.tasaInteres,
+                montoTotal = p.montoTotal,
+                saldoPendiente = if (esFinalizado) 0.0 else saldoEfectivo.coerceAtLeast(0.0),
+                cuotasTotales = p.plazoMeses,
+                cuotasPagadas = cuotasPagadasReales,
+                diaPagoMensual = p.diaPagoMensual,
+                fechaInicioTexto = fechaStr,
+                estado = estadoLegible
+            )
+        }
+
+        _uiState.update { it.copy(prestamos = listaMapeada, isLoading = false) }
+        aplicarFiltrosYPaginacion()
     }
 
     fun buscar(query: String) {
@@ -139,7 +234,6 @@ class PrestamosViewModel : ViewModel() {
     private fun aplicarFiltrosYPaginacion() {
         val actual = _uiState.value
 
-        // 1. Filtrar préstamos individuales según búsqueda y estado
         val prestamosFiltrados = actual.prestamos.filter { item ->
             val coincideTexto = actual.textoBusqueda.isBlank() ||
                     item.clienteNombre.contains(actual.textoBusqueda, ignoreCase = true) ||
@@ -151,16 +245,14 @@ class PrestamosViewModel : ViewModel() {
             coincideTexto && coincideEstado
         }
 
-        // 2. Agrupar préstamos por clienteId para mostrar 1 sola fila por persona
         val grupos = prestamosFiltrados
             .groupBy { it.clienteId }
             .map { (clienteId, listaCliente) ->
                 val primero = listaCliente.first()
 
-                // Prioridad de estado del cliente: En mora > Al día > Finalizado
                 val estadoPrioritario = when {
-                    listaCliente.any { it.estado.equals("En mora", ignoreCase = true) } -> "En mora"
-                    listaCliente.any { it.estado.equals("Al día", ignoreCase = true) } -> "Al día"
+                    listaCliente.any { it.estado.equals("En mora", true) } -> "En mora"
+                    listaCliente.any { it.estado.equals("Al día", true) } -> "Al día"
                     else -> "Finalizado"
                 }
 

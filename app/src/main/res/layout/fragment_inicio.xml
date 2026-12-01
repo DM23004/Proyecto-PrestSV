@@ -28,20 +28,6 @@
                 android:textSize="22sp"
                 android:textStyle="bold"/>
 
-            <TextView
-                android:id="@+id/tvFechaHeader"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
-                android:background="@drawable/bg_chip"
-                android:backgroundTint="@color/badge_role_bg"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="6dp"
-                android:text="Cargando..."
-                android:textColor="@color/badge_role_text"
-                android:textSize="12sp"
-                android:textStyle="bold" />
         </RelativeLayout>
 
         <!-- Tarjeta: Ingresos del Mes -->

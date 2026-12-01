@@ -19,6 +19,10 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.dataconnect.*
 import com.ues.prestsv.R
 import com.ues.prestsv.dataconnect.*
+import com.ues.prestsv.sync.CloudSyncWorker
+import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PendingPrestamoLocal
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
@@ -83,54 +87,84 @@ class CrearPrestamoDialogFragment : DialogFragment() {
         var clienteSeleccionado: ClienteItem? = null
         var adminUuid: UUID? = null
 
-        val connector = PrestsvConnector.instance
+        val ctx = requireContext()
+        val offlineDb = OfflineSyncDatabase.getInstance(ctx)
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
         val currentUser = FirebaseAuth.getInstance().currentUser
 
-        if (currentUser == null) {
-            context?.let {
-                Toast.makeText(it, getString(R.string.error_sesion_no_activa), Toast.LENGTH_SHORT).show()
-            }
+        if (currentUser == null && cuentaLocal == null) {
+            Toast.makeText(ctx, getString(R.string.error_sesion_no_activa), Toast.LENGTH_SHORT).show()
             dismiss()
             return
         }
 
-        // Carga de clientes: excluye inactivos, clientes "En mora" o con préstamos vigentes
+        adminUuid = cuentaLocal?.adminId
+
         viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val userRes = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-                val userDb = userRes.data.users.firstOrNull() ?: return@launch
-                adminUuid = userDb.id
+                if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
+                    val userRes = connector().getUserByUid.ref(uid = currentUser.uid).execute()
+                    val userDb = userRes.data.users.firstOrNull() ?: return@launch
+                    adminUuid = userDb.id
 
-                // 1. Obtener clientes que ya tienen algún préstamo activo (no finalizado)
-                val prestamosRes = connector.getPrestamosDashboard.ref(adminId = userDb.id).execute()
-                val clientesConPrestamoActivoIds = prestamosRes.data.prestamos
-                    .filter { p ->
-                        val estado = p.estado.uppercase()
-                        estado != "FINALIZADO" && p.saldoPendiente > 0.0
-                    }
-                    .map { it.cliente.id }
-                    .toSet()
+                    val prestamosRes = connector().getPrestamosDashboard.ref(adminId = userDb.id).execute()
+                    val clientesConPrestamoActivoIds = prestamosRes.data.prestamos
+                        .filter { p ->
+                            val estado = p.estado.uppercase()
+                            estado != "FINALIZADO" && p.saldoPendiente > 0.0
+                        }
+                        .map { it.cliente.id }
+                        .toSet()
 
-                // 2. Filtrar únicamente clientes habilitados, que no estén en mora ni tengan créditos pendientes
-                val clientesRes = connector.getClientesByAdmin.ref(adminId = userDb.id).execute()
-                clientesDisponibles = clientesRes.data.clientes
-                    .filter { cliente ->
-                        val estado = cliente.estadoGeneral.uppercase()
-                        val esInactivo = estado == "INACTIVO" || estado == "INHABILITADO"
-                        val esMora = estado == "EN_MORA" || estado == "EN MORA"
-                        val tieneCreditoActivo = cliente.id in clientesConPrestamoActivoIds
+                    val clientesRes = connector().getClientesByAdmin.ref(adminId = userDb.id).execute()
+                    clientesDisponibles = clientesRes.data.clientes
+                        .filter { cliente ->
+                            val estado = cliente.estadoGeneral.uppercase()
+                            val esInactivo = estado == "INACTIVO" || estado == "INHABILITADO"
+                            val esMora = estado == "EN_MORA" || estado == "EN MORA"
+                            val tieneCreditoActivo = cliente.id in clientesConPrestamoActivoIds
 
-                        !esInactivo && !esMora && !tieneCreditoActivo
-                    }
-                    .map { cliente ->
-                        ClienteItem(
-                            id = cliente.id,
-                            nombre = cliente.nombreCompleto,
-                            dui = cliente.dui,
-                            telefono = cliente.telefono,
-                            direccion = cliente.direccion
-                        )
-                    }
+                            !esInactivo && !esMora && !tieneCreditoActivo
+                        }
+                        .map { cliente ->
+                            ClienteItem(
+                                id = cliente.id,
+                                nombre = cliente.nombreCompleto,
+                                dui = cliente.dui,
+                                telefono = cliente.telefono,
+                                direccion = cliente.direccion
+                            )
+                        }
+                } else {
+                    // MODO OFFLINE: Cargar desde caché + clientes pendientes locales
+                    val prestamosTodos = offlineDb.obtenerSnapshotPrestamos() + offlineDb.obtenerPrestamosPendientes()
+                    val clientesOcupadosIds = prestamosTodos
+                        .filter { it.estado.uppercase() != "FINALIZADO" && it.saldoPendiente > 0.0 }
+                        .map { it.clienteId }
+                        .toSet()
+
+                    val clientesTodos = (offlineDb.obtenerSnapshotClientes() + offlineDb.obtenerClientesPendientes())
+                        .distinctBy { it.localId }
+
+                    clientesDisponibles = clientesTodos
+                        .filter { c ->
+                            val est = c.estadoGeneral.uppercase()
+                            !est.contains("INACTIVO") && !est.contains("MORA") && c.localId !in clientesOcupadosIds
+                        }
+                        .mapNotNull { c ->
+                            try {
+                                ClienteItem(
+                                    id = UUID.fromString(c.localId),
+                                    nombre = c.nombreCompleto,
+                                    dui = c.dui,
+                                    telefono = c.telefono,
+                                    direccion = c.direccion
+                                )
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                }
 
                 val safeContext = context ?: return@launch
                 val adapter = ArrayAdapter(
@@ -140,16 +174,9 @@ class CrearPrestamoDialogFragment : DialogFragment() {
                 )
                 actvCliente?.setAdapter(adapter)
 
-                if (clientesDisponibles.isEmpty()) {
-                    Toast.makeText(
-                        safeContext,
-                        getString(R.string.sin_clientes_activos),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
             } catch (_: Exception) {
-                context?.let { ctx ->
-                    Toast.makeText(ctx, getString(R.string.error_cargar_clientes), Toast.LENGTH_SHORT).show()
+                context?.let { c ->
+                    Toast.makeText(c, getString(R.string.error_cargar_clientes), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -209,9 +236,38 @@ class CrearPrestamoDialogFragment : DialogFragment() {
             val total = monto + (monto * (tasa / 100.0))
             btnGuardar.isEnabled = false
 
+            // MODO OFFLINE -> Guardar en cola local temporal
+            if (!SessionAndOfflineAuthManager.hayInternet(safeContext)) {
+                offlineDb.insertarPrestamoPendiente(
+                    PendingPrestamoLocal(
+                        localId = UUID.randomUUID().toString(),
+                        adminId = adminId.toString(),
+                        clienteId = cliente.id.toString(),
+                        clienteNombre = cliente.nombre,
+                        clienteDui = cliente.dui,
+                        clienteTelefono = cliente.telefono,
+                        montoPrestado = monto,
+                        tasaInteres = tasa,
+                        montoTotal = total,
+                        saldoPendiente = total,
+                        plazoMeses = plazo,
+                        fechaInicioMillis = System.currentTimeMillis(),
+                        diaPagoMensual = diaPago,
+                        estado = "AL_DIA",
+                        cuotasPagadas = 0,
+                        cargoMoraFijo = 0.0
+                    )
+                )
+                CloudSyncWorker.encolarSincronizacionInmediata(safeContext)
+                Toast.makeText(safeContext, "Préstamo guardado en local (se subirá al conectar)", Toast.LENGTH_SHORT).show()
+                onPrestamoCreadoListener?.invoke()
+                dismiss()
+                return@setOnClickListener
+            }
+
+            // MODO ONLINE -> Guardar en Firebase Data Connect
             viewLifecycleOwner.lifecycleScope.launch {
                 try {
-                    // 1. Crear el préstamo en la BD con estado inicial "AL_DIA"
                     val variablesPrestamo = CreatePrestamoMutation.Variables(
                         adminId = adminId,
                         clienteId = cliente.id,
@@ -227,9 +283,8 @@ class CrearPrestamoDialogFragment : DialogFragment() {
                         cargoMoraFijo = OptionalVariable.Value(0.0)
                     )
 
-                    connector.createPrestamo.ref(variablesPrestamo).execute()
+                    connector().createPrestamo.ref(variablesPrestamo).execute()
 
-                    // 2. Asegurar que el estado general del cliente se mantenga "Al día"
                     try {
                         val variablesCliente = UpdateClienteMutation.Variables(
                             id = cliente.id,
@@ -239,25 +294,25 @@ class CrearPrestamoDialogFragment : DialogFragment() {
                             direccion = OptionalVariable.Value(cliente.direccion),
                             estadoGeneral = "Al día"
                         )
-                        connector.updateCliente.ref(variablesCliente).execute()
-                    } catch (_: Exception) {
-                        // Ignorar fallo secundario de actualización
-                    }
+                        connector().updateCliente.ref(variablesCliente).execute()
+                    } catch (_: Exception) {}
 
-                    context?.let { ctx ->
-                        Toast.makeText(ctx, getString(R.string.prestamo_registrado_exito), Toast.LENGTH_SHORT).show()
+                    context?.let { c ->
+                        Toast.makeText(c, getString(R.string.prestamo_registrado_exito), Toast.LENGTH_SHORT).show()
                     }
                     onPrestamoCreadoListener?.invoke()
                     dismiss()
                 } catch (e: Exception) {
                     btnGuardar.isEnabled = true
-                    context?.let { ctx ->
-                        Toast.makeText(ctx, e.localizedMessage ?: getString(R.string.error_al_registrar), Toast.LENGTH_LONG).show()
+                    context?.let { c ->
+                        Toast.makeText(c, e.localizedMessage ?: getString(R.string.error_al_registrar), Toast.LENGTH_LONG).show()
                     }
                 }
             }
         }
     }
+
+    private fun connector() = PrestsvConnector.instance
 
     companion object {
         const val TAG = "CrearPrestamoDialogFragment"

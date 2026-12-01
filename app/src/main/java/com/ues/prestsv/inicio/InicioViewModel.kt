@@ -1,26 +1,33 @@
 package com.ues.prestsv.inicio
 
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.dataconnect.*
 import com.ues.prestsv.dataconnect.*
 import com.ues.prestsv.prestamos.ClientePrestamosGrupo
 import com.ues.prestsv.prestamos.PrestamoItem
+import com.ues.prestsv.sync.OfflineSyncDatabase
+import com.ues.prestsv.sync.PendingClienteLocal
+import com.ues.prestsv.sync.PendingPrestamoLocal
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.ceil
 
-class InicioViewModel : ViewModel() {
+class InicioViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _uiState = MutableLiveData<InicioUiState>()
     val uiState: LiveData<InicioUiState> get() = _uiState
 
     private val auth = FirebaseAuth.getInstance()
     private val connector = PrestsvConnector.instance
+    private val offlineDb = OfflineSyncDatabase.getInstance(app)
 
     private var todosLosPrestamosRaw: MutableList<PrestamoItem> = mutableListOf()
     private var paginaActual = 1
@@ -29,108 +36,207 @@ class InicioViewModel : ViewModel() {
 
     private val formatoFecha = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale("es", "ES"))
 
+    init {
+        // Si cambia la cola de pendientes (por ejemplo, termina de subir a la nube), recargar vista
+        viewModelScope.launch {
+            OfflineSyncDatabase.pendientesCountFlow.collectLatest {
+                cargarDatosDashboard()
+            }
+        }
+    }
+
     fun cargarDatosDashboard() {
-        val currentUser = auth.currentUser ?: return
+        val ctx = getApplication<Application>()
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val currentUser = auth.currentUser
+
+        if (currentUser == null && cuentaLocal == null) {
+            _uiState.value = InicioUiState(isLoading = false)
+            return
+        }
+
         _uiState.value = (_uiState.value ?: InicioUiState()).copy(isLoading = true)
 
         viewModelScope.launch {
             try {
-                val userQuery = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-                val usuarioDb = userQuery.data.users.firstOrNull()
+                if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
+                    val userQuery = connector.getUserByUid.ref(uid = currentUser.uid).execute()
+                    val usuarioDb = userQuery.data.users.firstOrNull()
 
-                if (usuarioDb == null) {
-                    _uiState.value = InicioUiState(isLoading = false)
-                    return@launch
-                }
-
-                // 1. Obtener IDs de clientes inactivos para ocultarlos también en Inicio
-                val clientesRes = connector.getClientesByAdmin.ref(adminId = usuarioDb.id).execute()
-                val clientesInactivosIds = clientesRes.data.clientes
-                    .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
-                    .map { it.id }
-                    .toSet()
-
-                // 2. Consultar los préstamos filtrando clientes inactivos
-                val prestamosResponse = connector.getPrestamosDashboard.ref(adminId = usuarioDb.id).execute()
-                val listaPrestamos = prestamosResponse.data.prestamos.filter { p ->
-                    p.cliente.id !in clientesInactivosIds
-                }
-
-                var totalIngresos = 0.0
-                var conteoAlDia = 0
-                var conteoMora = 0
-                todosLosPrestamosRaw.clear()
-
-                for (p in listaPrestamos) {
-                    val monto = p.montoTotal
-                    val estadoUpper = p.estado.trim().uppercase()
-                    val esMora = estadoUpper == "EN_MORA" || estadoUpper == "EN MORA"
-
-                    totalIngresos += monto
-                    if (esMora) conteoMora++ else conteoAlDia++
-
-                    val fechaTexto = try {
-                        formatoFecha.format(p.fechaInicio.toDate())
-                    } catch (_: Exception) {
-                        "Reciente"
+                    if (usuarioDb == null) {
+                        cargarDesdeLocal(cuentaLocal?.adminId?.toString())
+                        return@launch
                     }
 
-                    val estadoLegible = when (estadoUpper) {
-                        "AL_DIA", "AL DIA" -> "Al día"
-                        "EN_MORA", "EN MORA" -> "En mora"
-                        "FINALIZADO" -> "Finalizado"
-                        else -> p.estado
-                    }
+                    val adminIdStr = usuarioDb.id.toString()
 
-                    val cuotasPagadasReales = if (estadoLegible == "Finalizado") {
-                        p.plazoMeses
-                    } else {
-                        p.cuotasPagadas ?: 0
-                    }
+                    // 1. Obtener clientes y guardar snapshot aislado por adminId
+                    val clientesRes = connector.getClientesByAdmin.ref(adminId = usuarioDb.id).execute()
+                    val clientesRemotos = clientesRes.data.clientes
 
-                    todosLosPrestamosRaw.add(
-                        PrestamoItem(
-                            id = p.id.toString(),
+                    offlineDb.guardarSnapshotClientes(
+                        clientesRemotos.map { c ->
+                            PendingClienteLocal(
+                                localId = c.id.toString(),
+                                adminId = adminIdStr,
+                                nombreCompleto = c.nombreCompleto,
+                                dui = c.dui,
+                                telefono = c.telefono,
+                                direccion = c.direccion,
+                                estadoGeneral = c.estadoGeneral
+                            )
+                        }
+                    )
+
+                    val clientesInactivosIds = clientesRemotos
+                        .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
+                        .map { it.id.toString() }
+                        .toSet()
+
+                    // 2. Obtener préstamos remotos y guardar snapshot aislado por adminId
+                    val prestamosResponse = connector.getPrestamosDashboard.ref(adminId = usuarioDb.id).execute()
+                    val prestamosRemotos = prestamosResponse.data.prestamos
+
+                    val snapshotPrestamos = prestamosRemotos.map { p ->
+                        val fechaMillis = try {
+                            p.fechaInicio.toDate().time
+                        } catch (_: Exception) {
+                            System.currentTimeMillis()
+                        }
+                        PendingPrestamoLocal(
+                            localId = p.id.toString(),
+                            adminId = adminIdStr,
                             clienteId = p.cliente.id.toString(),
                             clienteNombre = p.cliente.nombreCompleto,
                             clienteDui = p.cliente.dui,
                             clienteTelefono = p.cliente.telefono,
                             montoPrestado = p.montoPrestado,
                             tasaInteres = p.tasaInteres,
-                            montoTotal = monto,
-                            saldoPendiente = if (estadoLegible == "Finalizado") 0.0 else p.saldoPendiente,
-                            cuotasTotales = p.plazoMeses,
-                            cuotasPagadas = cuotasPagadasReales,
+                            montoTotal = p.montoTotal,
+                            saldoPendiente = p.saldoPendiente,
+                            plazoMeses = p.plazoMeses,
+                            fechaInicioMillis = fechaMillis,
                             diaPagoMensual = p.diaPagoMensual,
-                            fechaInicioTexto = fechaTexto,
-                            estado = estadoLegible
+                            estado = p.estado,
+                            cuotasPagadas = p.cuotasPagadas ?: 0,
+                            cargoMoraFijo = p.cargoMoraFijo ?: 0.0
                         )
-                    )
+                    }
+                    offlineDb.guardarSnapshotPrestamos(snapshotPrestamos)
+
+                    // 3. Combinar préstamos remotos + préstamos pendientes en Room de este admin
+                    val pendientesPrestamos = offlineDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdStr)
+                    val todosCombinados = (pendientesPrestamos + snapshotPrestamos)
+                        .distinctBy { it.localId }
+                        .filter { it.clienteId !in clientesInactivosIds }
+
+                    procesarYRenderizarPrestamos(todosCombinados, adminIdStr)
+                } else {
+                    cargarDesdeLocal(cuentaLocal?.adminId?.toString())
                 }
-
-                val total = conteoAlDia + conteoMora
-                val pctAlDia = if (total > 0) (conteoAlDia * 100) / total else 0
-                val pctMora = if (total > 0) (conteoMora * 100) / total else 0
-
-                val estadoPrevio = _uiState.value ?: InicioUiState()
-                _uiState.value = estadoPrevio.copy(
-                    ingresosMes = totalIngresos,
-                    porcentajeAlDia = pctAlDia,
-                    porcentajeMora = pctMora,
-                    isLoading = false
-                )
-
-                actualizarEstadoPaginado()
-
             } catch (_: Exception) {
-                _uiState.value = InicioUiState(
-                    ingresosMes = 0.0,
-                    porcentajeAlDia = 0,
-                    porcentajeMora = 0,
-                    isLoading = false
-                )
+                cargarDesdeLocal(cuentaLocal?.adminId?.toString())
             }
         }
+    }
+
+    private fun cargarDesdeLocal(adminIdStr: String?) {
+        if (adminIdStr == null) {
+            _uiState.value = InicioUiState(isLoading = false)
+            return
+        }
+
+        val clientesLocales = (offlineDb.clienteDao().obtenerClientesPorAdmin(adminIdStr) +
+                offlineDb.obtenerSnapshotClientes(adminIdStr)).distinctBy { it.dui }
+
+        val inactivosIds = clientesLocales
+            .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
+            .map { it.localId }
+            .toSet()
+
+        val prestamosLocales = (offlineDb.prestamoDao().obtenerPrestamosPorAdmin(adminIdStr) +
+                offlineDb.obtenerSnapshotPrestamos(adminIdStr))
+            .distinctBy { it.localId }
+            .filter { it.clienteId !in inactivosIds }
+
+        procesarYRenderizarPrestamos(prestamosLocales, adminIdStr)
+    }
+
+    private fun procesarYRenderizarPrestamos(
+        listaPrestamos: List<PendingPrestamoLocal>,
+        adminIdStr: String
+    ) {
+        val pagosPendientesPorPrestamo = offlineDb.pagoDao()
+            .obtenerPagosPorAdmin(adminIdStr)
+            .groupBy { it.prestamoId }
+
+        var totalIngresos = 0.0
+        var conteoAlDia = 0
+        var conteoMora = 0
+        todosLosPrestamosRaw.clear()
+
+        for (p in listaPrestamos) {
+            // Si hay pagos hechos en offline para este préstamo, reflejar el último estado calculado
+            val ultimoPagoLocal = pagosPendientesPorPrestamo[p.localId]?.maxByOrNull { it.fechaPagoMillis }
+            val estadoEfectivo = ultimoPagoLocal?.nuevoEstadoPrestamo ?: p.estado
+            val saldoEfectivo = ultimoPagoLocal?.nuevoSaldoPrestamo ?: p.saldoPendiente
+            val cuotasEfectivas = ultimoPagoLocal?.nuevasCuotasPagadas ?: p.cuotasPagadas
+
+            val monto = p.montoTotal
+            val estadoUpper = estadoEfectivo.trim().uppercase()
+            val esFinalizado = estadoUpper == "FINALIZADO" || saldoEfectivo <= 0.01
+            val esMora = !esFinalizado && (estadoUpper == "EN_MORA" || estadoUpper == "EN MORA")
+
+            totalIngresos += monto
+            if (esMora) conteoMora++ else conteoAlDia++
+
+            val fechaTexto = try {
+                formatoFecha.format(Date(p.fechaInicioMillis))
+            } catch (_: Exception) {
+                "Reciente"
+            }
+
+            val estadoLegible = when {
+                esFinalizado -> "Finalizado"
+                esMora -> "En mora"
+                else -> "Al día"
+            }
+
+            val cuotasPagadasReales = if (esFinalizado) p.plazoMeses else cuotasEfectivas
+
+            todosLosPrestamosRaw.add(
+                PrestamoItem(
+                    id = p.localId,
+                    clienteId = p.clienteId,
+                    clienteNombre = p.clienteNombre,
+                    clienteDui = p.clienteDui,
+                    clienteTelefono = p.clienteTelefono,
+                    montoPrestado = p.montoPrestado,
+                    tasaInteres = p.tasaInteres,
+                    montoTotal = monto,
+                    saldoPendiente = if (esFinalizado) 0.0 else saldoEfectivo,
+                    cuotasTotales = p.plazoMeses,
+                    cuotasPagadas = cuotasPagadasReales,
+                    diaPagoMensual = p.diaPagoMensual,
+                    fechaInicioTexto = fechaTexto,
+                    estado = estadoLegible
+                )
+            )
+        }
+
+        val total = conteoAlDia + conteoMora
+        val pctAlDia = if (total > 0) (conteoAlDia * 100) / total else 0
+        val pctMora = if (total > 0) (conteoMora * 100) / total else 0
+
+        val estadoPrevio = _uiState.value ?: InicioUiState()
+        _uiState.value = estadoPrevio.copy(
+            ingresosMes = totalIngresos,
+            porcentajeAlDia = pctAlDia,
+            porcentajeMora = pctMora,
+            isLoading = false
+        )
+
+        actualizarEstadoPaginado()
     }
 
     fun ciclarOrden() {

@@ -27,7 +27,6 @@ android {
         }
     }
 
-    // Unificamos las características de compilación
     buildFeatures {
         viewBinding = true
         compose = true
@@ -58,12 +57,17 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.material)
 
+    // Room: Base de datos local y Modelo DAO
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
-    //Codigo Telefono
+
+    // Código Teléfono
     implementation("com.hbb20:ccp:2.6.0")
 
     // Firebase
@@ -71,11 +75,9 @@ dependencies {
     implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
-
     implementation("com.google.firebase:firebase-dataconnect")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.11.0")
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)

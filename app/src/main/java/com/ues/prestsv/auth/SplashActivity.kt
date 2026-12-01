@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import com.google.firebase.auth.FirebaseAuth
 import com.ues.prestsv.dashboard.DashboardActivity
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 
 class SplashActivity : AppCompatActivity() {
 
@@ -21,11 +22,20 @@ class SplashActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         val auth = FirebaseAuth.getInstance()
-        val currentUser = auth.currentUser
+        val recordar = SessionAndOfflineAuthManager.isRecordarActivo(this)
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(this)
 
-        val intent = if (currentUser != null) {
+        // Redirigir directamente al Dashboard si está activado "Recordar credenciales"
+        // y existe una sesión activa en Firebase o una cuenta local persistida
+        val sesionValida = recordar && (auth.currentUser != null || cuentaLocal != null)
+
+        val intent = if (sesionValida || SessionAndOfflineAuthManager.isSessionActiveInRam) {
+            SessionAndOfflineAuthManager.isSessionActiveInRam = true
             Intent(this, DashboardActivity::class.java)
         } else {
+            if (!recordar) {
+                auth.signOut()
+            }
             Intent(this, LoginActivity::class.java)
         }
 

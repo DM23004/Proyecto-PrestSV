@@ -7,6 +7,7 @@ import android.text.InputType
 import android.util.Log
 import android.util.Patterns
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -22,6 +23,8 @@ import com.ues.prestsv.dashboard.DashboardActivity
 import com.ues.prestsv.dataconnect.PrestsvConnector
 import com.ues.prestsv.dataconnect.execute
 import com.ues.prestsv.dataconnect.instance
+import com.ues.prestsv.sync.CloudSyncWorker
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.launch
 
 class LoginActivity : AppCompatActivity() {
@@ -32,7 +35,6 @@ class LoginActivity : AppCompatActivity() {
     private var isLoggingIn = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // 1. Aplicar tema guardado localmente antes de cargar las vistas
         val prefs = getSharedPreferences("prestsv_prefs", Context.MODE_PRIVATE)
         when (prefs.getString("modo_tema", "sistema")) {
             "claro" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
@@ -45,38 +47,33 @@ class LoginActivity : AppCompatActivity() {
 
         auth = FirebaseAuth.getInstance()
 
-        // =====================================================
-        // REFERENCIAS
-        // =====================================================
         val tabRegister = findViewById<TextView>(R.id.tabRegister)
         val etCorreo = findViewById<EditText>(R.id.etCorreoInput)
         val etContrasena = findViewById<EditText>(R.id.etContrasenaInput)
+        val cbRecordar = findViewById<CheckBox?>(R.id.cbRecordarCredenciales)
         val btnAccionPrincipal = findViewById<Button>(R.id.btnAccionPrincipal)
         val ivPasswordToggle = findViewById<ImageView>(R.id.ivPasswordToggle)
         val btnGoogle = findViewById<LinearLayout>(R.id.btnGoogle)
 
-        // =====================================================
-        // IR A REGISTRO
-        // =====================================================
-        tabRegister.setOnClickListener {
-            if (isLoggingIn) return@setOnClickListener
-
-            startActivity(Intent(this, RegisterActivity::class.java))
-            overridePendingTransition(0, 0)
+        cbRecordar?.isChecked = SessionAndOfflineAuthManager.recordarCredencialesActivo(this)
+        val ultimoCorreo = SessionAndOfflineAuthManager.obtenerUltimoCorreo(this)
+        if (ultimoCorreo.isNotEmpty()) {
+            etCorreo.setText(ultimoCorreo)
+            etContrasena.requestFocus()
         }
 
-        // =====================================================
-        // INICIAR SESIÓN
-        // =====================================================
+        tabRegister.setOnClickListener {
+            if (isLoggingIn) return@setOnClickListener
+            startActivity(Intent(this, RegisterActivity::class.java))
+        }
+
         btnAccionPrincipal.setOnClickListener {
             if (isLoggingIn) return@setOnClickListener
 
             val email = etCorreo.text.toString().trim().lowercase()
             val password = etContrasena.text.toString()
+            val recordar = cbRecordar?.isChecked ?: true
 
-            // =================================================
-            // VALIDACIONES
-            // =================================================
             if (email.isEmpty()) {
                 etCorreo.error = "Ingresa tu correo electrónico"
                 etCorreo.requestFocus()
@@ -95,18 +92,37 @@ class LoginActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // =================================================
-            // BLOQUEAR BOTÓN
-            // =================================================
             isLoggingIn = true
             cambiarEstadoBoton(btnAccionPrincipal, false)
 
-            // =================================================
-            // FIREBASE AUTHENTICATION
-            // =================================================
+            // 1. MODO OFFLINE -> Validar contra la tabla Room `usuarios_locales`
+            if (!SessionAndOfflineAuthManager.hayInternet(this)) {
+                val cuentaLocal = SessionAndOfflineAuthManager.validarLoginOffline(this, email, password)
+                if (cuentaLocal != null) {
+                    SessionAndOfflineAuthManager.isSessionActiveInRam = true
+                    habilitarLogin(btnAccionPrincipal)
+                    Toast.makeText(this, "Ingreso en Modo Local (${cuentaLocal.nombre})", Toast.LENGTH_SHORT).show()
+                    abrirDashboard()
+                } else {
+                    finalizarLoginConError(
+                        btnAccionPrincipal,
+                        "Sin internet: esta cuenta no está guardada localmente o la contraseña es incorrecta."
+                    )
+                }
+                return@setOnClickListener
+            }
+
+            // 2. MODO ONLINE -> Autenticar en Firebase Auth y respaldar en Room
             auth.signInWithEmailAndPassword(email, password)
                 .addOnCompleteListener(this) { task ->
                     if (!task.isSuccessful) {
+                        val cuentaLocal = SessionAndOfflineAuthManager.validarLoginOffline(this, email, password)
+                        if (cuentaLocal != null && !SessionAndOfflineAuthManager.hayInternet(this)) {
+                            SessionAndOfflineAuthManager.isSessionActiveInRam = true
+                            habilitarLogin(btnAccionPrincipal)
+                            abrirDashboard()
+                            return@addOnCompleteListener
+                        }
                         habilitarLogin(btnAccionPrincipal)
                         mostrarErrorLogin(task.exception)
                         return@addOnCompleteListener
@@ -120,24 +136,17 @@ class LoginActivity : AppCompatActivity() {
 
                     usuario.reload().addOnCompleteListener {
                         val usuarioActual = auth.currentUser ?: usuario
-                        validarUsuarioEnDataConnect(usuarioActual, btnAccionPrincipal)
+                        validarUsuarioEnDataConnect(usuarioActual, password, recordar, btnAccionPrincipal)
                     }
                 }
         }
 
-        // =====================================================
-        // GOOGLE
-        // =====================================================
         btnGoogle.setOnClickListener {
             Toast.makeText(this, "Inicio de sesión con Google próximamente.", Toast.LENGTH_SHORT).show()
         }
 
-        // =====================================================
-        // MOSTRAR / OCULTAR CONTRASEÑA
-        // =====================================================
         ivPasswordToggle.setOnClickListener {
             isPasswordVisible = !isPasswordVisible
-
             if (isPasswordVisible) {
                 etContrasena.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             } else {
@@ -149,13 +158,15 @@ class LoginActivity : AppCompatActivity() {
 
     private fun validarUsuarioEnDataConnect(
         usuario: FirebaseUser,
+        passwordPlain: String,
+        recordar: Boolean,
         boton: Button
     ) {
         lifecycleScope.launch {
             try {
                 val connector = PrestsvConnector.instance
                 val response = connector.getUserByUid.execute(uid = usuario.uid)
-                val userData = response.data?.users?.firstOrNull()
+                val userData = response.data.users.firstOrNull()
 
                 if (userData == null) {
                     auth.signOut()
@@ -170,8 +181,22 @@ class LoginActivity : AppCompatActivity() {
                     return@launch
                 }
 
+                SessionAndOfflineAuthManager.guardarCuentaLocal(
+                    context = this@LoginActivity,
+                    uid = usuario.uid,
+                    adminId = userData.id,
+                    email = userData.email,
+                    passwordPlain = passwordPlain,
+                    nombre = userData.nombre,
+                    rol = rol,
+                    recordarEnDispositivo = recordar
+                )
+
+                SessionAndOfflineAuthManager.isSessionActiveInRam = true
+                CloudSyncWorker.encolarSincronizacionInmediata(this@LoginActivity)
+
                 habilitarLogin(boton)
-                abrirDashboard(usuario)
+                abrirDashboard()
 
             } catch (e: Exception) {
                 Log.e("LoginActivity", "Error al consultar Data Connect", e)
@@ -184,7 +209,7 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    private fun abrirDashboard(usuario: FirebaseUser) {
+    private fun abrirDashboard() {
         val intent = Intent(this, DashboardActivity::class.java)
         startActivity(intent)
         finish()
@@ -192,11 +217,7 @@ class LoginActivity : AppCompatActivity() {
 
     private fun mostrarErrorLogin(exception: Exception?) {
         val detalle = exception?.localizedMessage ?: "Verifica tus credenciales."
-        Toast.makeText(
-            this,
-            "Error de inicio de sesión: $detalle",
-            Toast.LENGTH_LONG
-        ).show()
+        Toast.makeText(this, "Error de inicio de sesión: $detalle", Toast.LENGTH_LONG).show()
     }
 
     private fun habilitarLogin(boton: Button) {
@@ -212,14 +233,5 @@ class LoginActivity : AppCompatActivity() {
     private fun cambiarEstadoBoton(boton: Button, habilitado: Boolean) {
         boton.isEnabled = habilitado
         boton.alpha = if (habilitado) 1f else 0.6f
-    }
-
-    override fun onStart() {
-        super.onStart()
-
-        val usuario = auth.currentUser ?: return
-        val boton = findViewById<Button>(R.id.btnAccionPrincipal)
-
-        validarUsuarioEnDataConnect(usuario, boton)
     }
 }

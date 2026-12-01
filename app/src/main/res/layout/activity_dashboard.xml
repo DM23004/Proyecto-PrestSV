@@ -2,44 +2,50 @@
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/background"
-    android:fitsSystemWindows="true">
+    android:fitsSystemWindows="true"
+    android:background="@color/background">
 
-    <!-- Contenedor donde se cargará cada Fragment según la pestaña -->
-    <androidx.fragment.app.FragmentContainerView
+    <!-- Contenedor de Fragmentos -->
+    <FrameLayout
         android:id="@+id/fragmentContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        app:layout_constraintBottom_toTopOf="@id/navDivider"
-        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/bottomNavigation"
         app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
+    <!-- BADGE DE ESTADO ONLINE / OFFLINE EN LA ESQUINA SUPERIOR DERECHA -->
+    <TextView
+        android:id="@+id/tvEstadoConexionGlobal"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="22dp"
+        android:layout_marginEnd="20dp"
+        android:background="@drawable/bg_status_al_dia"
+        android:clickable="true"
+        android:focusable="true"
+        android:elevation="6dp"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="5dp"
+        android:text="● En Línea"
+        android:textColor="@color/success_text"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- Línea sutil separadora del menú -->
-    <View
-        android:id="@+id/navDivider"
-        android:layout_width="0dp"
-        android:layout_height="1dp"
-        android:background="@color/card_stroke"
-        app:layout_constraintBottom_toTopOf="@id/bottomNavigation"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent" />
-
-    <!-- Menú de Navegación Inferior -->
+    <!-- Barra de Navegación Inferior -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNavigation"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="@color/surface"
-        app:elevation="0dp"
         app:itemActiveIndicatorStyle="@style/Widget.PrestSV.BottomNavIndicator"
-        app:itemIconSize="22dp"
         app:itemIconTint="@color/nav_item_color"
         app:itemTextColor="@color/nav_item_color"
-        app:itemRippleColor="@android:color/transparent"
         app:labelVisibilityMode="labeled"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"

@@ -16,6 +16,7 @@ import com.ues.prestsv.dataconnect.PrestsvConnector
 import com.ues.prestsv.dataconnect.execute
 import com.ues.prestsv.dataconnect.instance
 import com.ues.prestsv.dataconnect.ref
+import com.ues.prestsv.sync.SessionAndOfflineAuthManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,7 +40,6 @@ data class AjustesUiState(
     val isLoading: Boolean = false
 )
 
-/** Callback: null = éxito, texto = mensaje de error para mostrar al usuario. */
 typealias Resultado = (error: String?) -> Unit
 
 class AjustesViewModel(app: Application) : AndroidViewModel(app) {
@@ -54,42 +54,78 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
         File(getApplication<Application>().filesDir, "perfil_$uid.jpg")
 
     fun cargarPerfil() {
-        val currentUser = auth.currentUser ?: return
-        val foto = archivoFoto(currentUser.uid).takeIf { it.exists() }?.absolutePath
+        val currentUser = auth.currentUser
+        val ctx = getApplication<Application>()
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+
+        val emailActivo = currentUser?.email ?: cuentaLocal?.email ?: "admin@prestsv.com"
+        val nombreActivo = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: cuentaLocal?.nombre ?: "Administrador PrestSV"
+        val uidActivo = currentUser?.uid ?: cuentaLocal?.uid
+
+        // Obtener foto guardada (prioriza archivo local, luego respaldo en prefs)
+        val fotoArchivo = uidActivo?.let { archivoFoto(it).takeIf { f -> f.exists() }?.absolutePath }
+        val fotoRuta = fotoArchivo ?: SessionAndOfflineAuthManager.obtenerRutaFotoLocal(ctx, emailActivo)
 
         _uiState.update {
             it.copy(
-                emailAdmin = currentUser.email ?: "admin@prestsv.com",
-                nombreAdmin = currentUser.displayName?.takeIf { n -> n.isNotBlank() }
-                    ?: "Administrador PrestSV",
-                fotoPath = foto,
+                emailAdmin = emailActivo,
+                nombreAdmin = nombreActivo,
+                fotoPath = fotoRuta,
                 fotoVersion = it.fotoVersion + 1
             )
         }
 
         viewModelScope.launch {
             try {
-                val userRes = connector.getUserByUid.ref(uid = currentUser.uid).execute()
-                val userDb = userRes.data.users.firstOrNull()
-                if (userDb != null) {
-                    _uiState.update { state ->
-                        state.copy(
-                            nombreAdmin = userDb.nombre.ifBlank { state.nombreAdmin },
-                            modoClaroActivo = userDb.preferenciaTema ?: true,
-                            notificacionesActivas = userDb.notificacionesActivas ?: true
-                        )
+                if (SessionAndOfflineAuthManager.hayInternet(ctx) && currentUser != null) {
+                    val userRes = connector.getUserByUid.ref(uid = currentUser.uid).execute()
+                    val userDb = userRes.data.users.firstOrNull()
+                    if (userDb != null) {
+                        _uiState.update { state ->
+                            state.copy(
+                                nombreAdmin = userDb.nombre.ifBlank { state.nombreAdmin },
+                                emailAdmin = userDb.email.ifBlank { state.emailAdmin }
+                            )
+                        }
                     }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun guardarFoto(uri: Uri, onResult: Resultado) {
+        val ctx = getApplication<Application>()
+        val currentUser = auth.currentUser
+        val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
+        val uid = currentUser?.uid ?: cuentaLocal?.uid ?: return onResult("No hay una sesión activa")
+        val email = currentUser?.email ?: cuentaLocal?.email ?: ""
+
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    copiarRedimensionada(uri, archivoFoto(uid))
+                } catch (e: Exception) {
+                    false
+                }
+            }
+            if (ok) {
+                val rutaFinal = archivoFoto(uid).absolutePath
+                if (email.isNotBlank()) {
+                    SessionAndOfflineAuthManager.guardarRutaFotoLocal(ctx, email, rutaFinal)
+                }
+                _uiState.update {
+                    it.copy(
+                        fotoPath = rutaFinal,
+                        fotoVersion = it.fotoVersion + 1
+                    )
+                }
+                onResult(null)
+            } else {
+                onResult("No se pudo cargar la imagen")
             }
         }
     }
 
-    // ------------------------------------------------------------------
-    // Nombre
-    // ------------------------------------------------------------------
     fun cambiarNombre(nuevoNombre: String, onResult: Resultado) {
         val nombre = nuevoNombre.trim()
         val user = auth.currentUser ?: return onResult("No hay una sesión activa")
@@ -97,9 +133,7 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch {
             try {
-                // 1) Base de datos (Data Connect)
                 connector.updateMiNombre.execute(nombre = nombre)
-                // 2) Perfil de Firebase Auth (para que coincida)
                 user.updateProfile(
                     UserProfileChangeRequest.Builder().setDisplayName(nombre).build()
                 ).esperar()
@@ -114,11 +148,13 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Contraseña (Firebase exige reautenticar antes de cambiarla)
-    // ------------------------------------------------------------------
     fun cambiarPassword(actual: String, nueva: String, confirmacion: String, onResult: Resultado) {
-        val user = auth.currentUser ?: return onResult("No hay una sesión activa")
+        val ctx = getApplication<Application>()
+        if (!com.ues.prestsv.sync.SessionAndOfflineAuthManager.hayInternet(ctx)) {
+            return onResult("No se puede cambiar la contraseña en Modo Offline (sin internet). Conéctate a una red e inténtalo de nuevo.")
+        }
+
+        val user = auth.currentUser ?: return onResult("No hay una sesión activa en la nube")
         val email = user.email ?: return onResult("Tu cuenta no tiene correo asociado")
 
         if (user.providerData.none { it.providerId == EmailAuthProvider.PROVIDER_ID }) {
@@ -142,34 +178,6 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
                 onResult("La nueva contraseña es demasiado débil")
             } catch (e: Exception) {
                 onResult("No se pudo cambiar la contraseña. Inténtalo de nuevo.")
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Foto de perfil (guardada localmente, una por usuario)
-    // ------------------------------------------------------------------
-    fun guardarFoto(uri: Uri, onResult: Resultado) {
-        val uid = auth.currentUser?.uid ?: return onResult("No hay una sesión activa")
-
-        viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                try {
-                    copiarRedimensionada(uri, archivoFoto(uid))
-                } catch (e: Exception) {
-                    false
-                }
-            }
-            if (ok) {
-                _uiState.update {
-                    it.copy(
-                        fotoPath = archivoFoto(uid).absolutePath,
-                        fotoVersion = it.fotoVersion + 1
-                    )
-                }
-                onResult(null)
-            } else {
-                onResult("No se pudo cargar la imagen")
             }
         }
     }
@@ -199,7 +207,6 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** Convierte un Task de Google en una función suspend (sin necesitar play-services coroutines). */
 private suspend fun <T> Task<T>.esperar(): T = suspendCancellableCoroutine { cont ->
     addOnSuccessListener { cont.resume(it) }
     addOnFailureListener { cont.resumeWithException(it) }

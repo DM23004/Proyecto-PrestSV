@@ -110,7 +110,7 @@
         android:layout_width="match_parent"
         android:layout_height="55dp"
         android:background="@drawable/bg_rounded_edittext"
-        android:layout_marginBottom="24dp">
+        android:layout_marginBottom="12dp">
 
         <EditText
             android:id="@+id/etContrasenaInput"
@@ -134,6 +134,17 @@
             android:src="@drawable/ic_eye_icon"
             app:tint="@color/text_secondary" />
     </RelativeLayout>
+
+    <!-- CHECKBOX: Recordar Credenciales -->
+    <CheckBox
+        android:id="@+id/cbRecordarCredenciales"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Recordar mis credenciales en este dispositivo"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:layout_marginBottom="16dp"
+        android:checked="true" />
 
     <!-- Botón Principal -->
     <Button
