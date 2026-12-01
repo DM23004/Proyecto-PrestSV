@@ -1,3 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PrestSV</string>
     <string name="title_activity_dashboard">DashboardActivity</string>
@@ -64,6 +65,15 @@
     <string name="detalle_prestamo_fecha_devolucion">Fecha de devolución</string>
     <string name="detalle_prestamo_estado">Estado del préstamo</string>
     <string name="detalle_prestamo_cerrar">Cerrar</string>
+    <string name="detalle_saldo_pendiente">Saldo Pendiente</string>
+    <string name="detalle_capital_prestado">Capital Prestado:</string>
+    <string name="detalle_interes_aplicado">Interés Aplicado:</string>
+    <string name="detalle_total_intereses">Total con Intereses:</string>
+    <string name="detalle_dia_cobro">Día de Cobro / Inicio:</string>
+    <string name="detalle_btn_marcar_mora">Marcar Mora</string>
+    <string name="detalle_btn_whatsapp">WhatsApp Cobro</string>
+    <string name="detalle_cuotas_abonadas">Cuotas Abonadas en este Crédito</string>
+    <string name="detalle_sin_pagos">Sin cuotas registradas. Realiza los cobros desde la pestaña Pagos.</string>
 
     <!-- Módulo de Pagos y Reportes -->
     <string name="pagos_titulo">Pagos y Reportes</string>
@@ -86,4 +96,9 @@
     <string name="pagos_error_cliente">Selecciona un cliente con préstamo activo</string>
     <string name="pagos_error_monto">Ingresa un monto válido</string>
 
+    <!-- Control de Pago en Exceso / Sobrante -->
+    <string name="pagos_titulo_exceso">Confirmar Pago en Exceso</string>
+    <string name="pagos_msg_exceso">El monto ingresado (%1$s) supera el saldo pendiente (%2$s) del crédito.\n\n• Excedente / Sobrante: %3$s\n• Estado del Crédito: Se marcará como FINALIZADO.\n\n¿Deseas procesar este pago y registrar el sobrante al cliente?</string>
+    <string name="pagos_btn_corregir_monto">Corregir Monto</string>
+    <string name="detalle_saldo_a_favor">Excedente: %1$s</string>
 </resources>

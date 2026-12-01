@@ -16,7 +16,6 @@ import com.ues.prestsv.dataconnect.PrestsvConnector
 import com.ues.prestsv.dataconnect.execute
 import com.ues.prestsv.dataconnect.instance
 import com.ues.prestsv.dataconnect.ref
-// Si al compilar marca 'execute' en rojo (mutación), presiona Alt+Enter para importarlo.
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow

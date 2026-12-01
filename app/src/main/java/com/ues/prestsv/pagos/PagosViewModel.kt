@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 class PagosViewModel : ViewModel() {
@@ -132,8 +133,12 @@ class PagosViewModel : ViewModel() {
                 val nuevaCuotaNum = seleccion.cuotasPagadas + 1
                 val nuevoSaldo = (seleccion.saldoPendiente - monto).coerceAtLeast(0.0)
 
+                // Detección de pago en exceso
+                val esExcedente = monto > seleccion.saldoPendiente
+                val excedente = if (esExcedente) monto - seleccion.saldoPendiente else 0.0
+
                 // Determinar si el préstamo debe finalizarse
-                val nuevoEstadoPrestamo = if (nuevaCuotaNum >= seleccion.plazoMeses || nuevoSaldo <= 0.01) {
+                val nuevoEstadoPrestamo = if (nuevaCuotaNum >= seleccion.plazoMeses || nuevoSaldo <= 0.01 || esExcedente) {
                     "FINALIZADO"
                 } else {
                     "AL_DIA"
@@ -142,13 +147,19 @@ class PagosViewModel : ViewModel() {
                 val cuotasFinales = if (nuevoEstadoPrestamo == "FINALIZADO") seleccion.plazoMeses else nuevaCuotaNum
                 val saldoFinal = if (nuevoEstadoPrestamo == "FINALIZADO") 0.0 else nuevoSaldo
 
+                val detalleTipoPago = when {
+                    esExcedente -> String.format(Locale.US, "Cuota %d (Finalizado - Sobrante: $%.2f)", cuotasFinales, excedente)
+                    mora > 0 -> "Cuota $cuotasFinales + Mora"
+                    else -> "Cuota $cuotasFinales"
+                }
+
                 val varsPago = RegistrarPagoMutation.Variables(
                     adminId = adminId,
                     prestamoId = seleccion.prestamoId,
                     clienteId = seleccion.clienteId,
                     montoPagado = monto + mora,
                     cargoMoraPagado = OptionalVariable.Value(mora),
-                    tipoPago = if (mora > 0) "Cuota $cuotasFinales + Mora" else "Cuota $cuotasFinales",
+                    tipoPago = detalleTipoPago,
                     fechaPago = Timestamp.now()
                 )
                 connector.registrarPago.ref(varsPago).execute()

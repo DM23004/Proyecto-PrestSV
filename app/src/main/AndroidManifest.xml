@@ -12,15 +12,21 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.PrestSV">
 
-        <!-- DECLARACIÓN DE TU PANTALLA DE LOGIN (Principal) -->
+        <!-- PANTALLA SPLASH COMO PUNTO DE ENTRADA PRINCIPAL -->
         <activity
-            android:name=".auth.LoginActivity"
-            android:exported="true">
+            android:name=".auth.SplashActivity"
+            android:exported="true"
+            android:theme="@style/Theme.PrestSV.Splash">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- PANTALLA DE LOGIN (Ya no lleva el intent-filter MAIN) -->
+        <activity
+            android:name=".auth.LoginActivity"
+            android:exported="false" />
 
         <!-- DECLARACIÓN DE TU PANTALLA DE REGISTRO -->
         <activity android:name=".auth.RegisterActivity" />

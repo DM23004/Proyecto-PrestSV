@@ -6,5 +6,6 @@ data class Cliente(
     val dui: String,
     val telefono: String,
     val direccion: String?,
-    val estadoGeneral: String
+    val estadoGeneral: String,
+    val saldoAFavor: Double = 0.0
 )

@@ -68,10 +68,12 @@ class PrestamosViewModel : ViewModel() {
 
                 val listaMapeada = listaRaw.map { p ->
                     val estadoUpper = p.estado.trim().uppercase()
-                    val estadoLegible = when (estadoUpper) {
-                        "AL_DIA", "AL DIA" -> "Al día"
-                        "EN_MORA", "EN MORA" -> "En mora"
-                        "FINALIZADO" -> "Finalizado"
+                    val esFinalizado = estadoUpper == "FINALIZADO" || p.saldoPendiente <= 0.01
+
+                    val estadoLegible = when {
+                        esFinalizado -> "Finalizado"
+                        estadoUpper == "AL_DIA" || estadoUpper == "AL DIA" -> "Al día"
+                        estadoUpper == "EN_MORA" || estadoUpper == "EN MORA" -> "En mora"
                         else -> p.estado
                     }
 
@@ -81,11 +83,10 @@ class PrestamosViewModel : ViewModel() {
                         "Reciente"
                     }
 
-                    // Si el préstamo ya está finalizado, garantizamos que sus cuotas pagadas igualen al total
-                    val cuotasPagadasReales = if (estadoLegible == "Finalizado") {
+                    val cuotasPagadasReales = if (esFinalizado) {
                         p.plazoMeses
                     } else {
-                        p.cuotasPagadas ?: 0
+                        (p.cuotasPagadas ?: 0).coerceAtMost(p.plazoMeses)
                     }
 
                     PrestamoItem(
@@ -97,7 +98,7 @@ class PrestamosViewModel : ViewModel() {
                         montoPrestado = p.montoPrestado,
                         tasaInteres = p.tasaInteres,
                         montoTotal = p.montoTotal,
-                        saldoPendiente = if (estadoLegible == "Finalizado") 0.0 else p.saldoPendiente,
+                        saldoPendiente = if (esFinalizado) 0.0 else p.saldoPendiente.coerceAtLeast(0.0),
                         cuotasTotales = p.plazoMeses,
                         cuotasPagadas = cuotasPagadasReales,
                         diaPagoMensual = p.diaPagoMensual,

@@ -93,36 +93,38 @@ class DetallePrestamoDialogFragment : DialogFragment() {
             prestamo.montoTotal / prestamo.cuotasTotales
         } else 0.0
 
+        val esFinalizado = prestamo.estado.equals("Finalizado", ignoreCase = true) || prestamo.saldoPendiente <= 0.0
+
         // 1. Mostrar información del préstamo y sus cuotas
         tvNombre.text = prestamo.clienteNombre
         tvDui.text = "DUI: ${prestamo.clienteDui}"
-        tvSaldo.text = formatoMoneda.format(prestamo.saldoPendiente)
-        tvProgresoCuotas.text = "Cuota ${prestamo.cuotasPagadas} de ${prestamo.cuotasTotales}"
+        tvSaldo.text = formatoMoneda.format(if (esFinalizado) 0.0 else prestamo.saldoPendiente)
+        tvProgresoCuotas.text = "Cuota ${if (esFinalizado) prestamo.cuotasTotales else prestamo.cuotasPagadas} de${prestamo.cuotasTotales}"
         tvValorCuota.text = "Cuota: ${formatoMoneda.format(cuotaMensual)}"
 
-        val porcentaje = if (prestamo.cuotasTotales > 0) {
+        val porcentaje = if (esFinalizado) 100 else if (prestamo.cuotasTotales > 0) {
             ((prestamo.cuotasPagadas.toFloat() / prestamo.cuotasTotales) * 100).toInt()
         } else 0
-        pbProgreso.progress = porcentaje
+        pbProgreso.progress = porcentaje.coerceIn(0, 100)
 
         tvCapital.text = formatoMoneda.format(prestamo.montoPrestado)
         tvTasa.text = "${prestamo.tasaInteres}%"
         tvMontoTotal.text = formatoMoneda.format(prestamo.montoTotal)
-        tvFechas.text = "Día ${prestamo.diaPagoMensual} (Inicio: ${prestamo.fechaInicioTexto})"
+        tvFechas.text = "Día ${prestamo.diaPagoMensual} (Inicio:${prestamo.fechaInicioTexto})"
 
         // Configurar estado visual con colores adaptados a Modo Claro y Oscuro
-        tvBadge.text = prestamo.estado
-        when (prestamo.estado.lowercase(Locale.ROOT)) {
-            "en mora" -> {
-                tvBadge.setBackgroundResource(R.drawable.bg_status_en_mora)
-                tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
-                btnCambiarMora.text = "Quitar Mora (Al día)"
-            }
-            "finalizado" -> {
+        tvBadge.text = if (esFinalizado) "Finalizado" else prestamo.estado
+        when {
+            esFinalizado -> {
                 tvBadge.setBackgroundResource(R.drawable.bg_status_inactivo)
                 tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.badge_role_text))
                 btnCambiarMora.isEnabled = false
                 btnCambiarMora.text = "Crédito Finalizado"
+            }
+            prestamo.estado.equals("en mora", ignoreCase = true) -> {
+                tvBadge.setBackgroundResource(R.drawable.bg_status_en_mora)
+                tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
+                btnCambiarMora.text = "Quitar Mora (Al día)"
             }
             else -> {
                 tvBadge.setBackgroundResource(R.drawable.bg_status_al_dia)
@@ -161,15 +163,23 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                             "Fecha registrada"
                         }
 
+                        val esExcedente = pago.tipoPago.contains("Sobrante", ignoreCase = true) ||
+                                pago.tipoPago.contains("Excedente", ignoreCase = true)
+
                         val tvInfoPago = TextView(ctx).apply {
                             layoutParams = LinearLayout.LayoutParams(
                                 0,
                                 ViewGroup.LayoutParams.WRAP_CONTENT,
                                 1f
                             )
-                            text = "${pago.tipoPago} • $fechaStr"
+                            text = "${pago.tipoPago}\n$fechaStr"
                             textSize = 12f
-                            setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+                            setTextColor(
+                                ContextCompat.getColor(
+                                    ctx,
+                                    if (esExcedente) R.color.primary else R.color.text_secondary
+                                )
+                            )
                         }
 
                         val tvMontoPago = TextView(ctx).apply {
@@ -195,7 +205,7 @@ class DetallePrestamoDialogFragment : DialogFragment() {
             val mensaje = "Hola ${prestamo.clienteNombre}, te saludamos de *PrestSV*. " +
                     "Te recordamos tu crédito con cuota de *${formatoMoneda.format(cuotaMensual)}* " +
                     "(Día de pago: ${prestamo.diaPagoMensual} de cada mes). " +
-                    "Saldo pendiente actual: *${formatoMoneda.format(prestamo.saldoPendiente)}*."
+                    "Saldo pendiente actual: *${formatoMoneda.format(if (esFinalizado) 0.0 else prestamo.saldoPendiente)}*."
 
             try {
                 val url = "https://api.whatsapp.com/send?phone=$telefonoLimpio&text=${URLEncoder.encode(mensaje, "UTF-8")}"

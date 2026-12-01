@@ -234,8 +234,8 @@ class AjustesFragment : Fragment() {
         et.setText(tvNombreAdmin.text)
         et.setSelection(et.text?.length ?: 0)
 
-        val dialog = MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Editar nombre")
+        // Usamos el estilo R.style.Theme_PrestSV_Dialog
+        val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.Theme_PrestSV_Dialog)
             .setView(dialogView)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Guardar", null)
@@ -267,8 +267,8 @@ class AjustesFragment : Fragment() {
         val etConfirmar = dialogView.findViewById<TextInputEditText>(R.id.etPasswordConfirmar)
         val tvError = dialogView.findViewById<TextView>(R.id.tvErrorPassword)
 
-        val dialog = MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Cambiar contraseña")
+        // Usamos el estilo R.style.Theme_PrestSV_Dialog
+        val dialog = MaterialAlertDialogBuilder(requireContext(), R.style.Theme_PrestSV_Dialog)
             .setView(dialogView)
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Cambiar", null)

@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.ues.prestsv.R
 import kotlinx.coroutines.flow.collectLatest
@@ -150,7 +151,29 @@ class PagosFragment : Fragment() {
                 return@setOnClickListener
             }
 
-            viewModel.procesarPago(seleccion, monto, mora)
+            // Validación de Pago en Exceso
+            if (monto > seleccion.saldoPendiente) {
+                val excedente = monto - seleccion.saldoPendiente
+                val montoTxt = formatoMoneda.format(monto)
+                val saldoTxt = formatoMoneda.format(seleccion.saldoPendiente)
+                val excedenteTxt = formatoMoneda.format(excedente)
+
+                MaterialAlertDialogBuilder(requireContext(), R.style.Theme_PrestSV_Dialog)
+                    .setTitle("Confirmar Pago en Exceso")
+                    .setMessage(
+                        "El monto ingresado ($montoTxt) supera el saldo pendiente ($saldoTxt) del crédito.\n\n" +
+                                "• Excedente / Sobrante: $excedenteTxt\n" +
+                                "• Estado del Crédito: Se marcará como FINALIZADO.\n\n" +
+                                "¿Deseas procesar este pago y devolver o registrar el sobrante de $excedenteTxt al cliente?"
+                    )
+                    .setPositiveButton("Procesar Pago") { _, _ ->
+                        viewModel.procesarPago(seleccion, monto, mora)
+                    }
+                    .setNegativeButton("Corregir Monto", null)
+                    .show()
+            } else {
+                viewModel.procesarPago(seleccion, monto, mora)
+            }
         }
 
         // Buscador dinámico por DUI o Nombre para el Historial de Pagos

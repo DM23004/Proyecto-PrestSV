@@ -2,6 +2,7 @@
 <com.google.android.material.card.MaterialCardView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="16dp"
@@ -61,13 +62,13 @@
                     android:background="@drawable/bg_status_al_dia"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="4dp"
-                    android:text="Al día"
+                    android:text="@string/filtro_al_dia"
                     android:textColor="@color/success_text"
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Tarjeta Azul: Saldo y Progreso de Cuotas -->
+            <!-- Tarjeta Azul: Saldo, Sobrante y Progreso de Cuotas -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -87,7 +88,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Saldo Pendiente"
+                        android:text="@string/detalle_saldo_pendiente"
                         android:textColor="#93C5FD"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -101,6 +102,19 @@
                         android:textColor="#FFFFFF"
                         android:textSize="26sp"
                         android:textStyle="bold" />
+
+                    <!-- Indicador visual para Pagos en Exceso / Saldo a Favor -->
+                    <TextView
+                        android:id="@+id/tvDetalleSaldoAFavor"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textColor="#93C5FD"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        tools:text="Excedente: $20.00"
+                        tools:visibility="visible" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -166,7 +180,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Capital Prestado:"
+                            android:text="@string/detalle_capital_prestado"
                             android:textColor="@color/text_secondary"
                             android:textSize="12sp" />
 
@@ -190,7 +204,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Interés Aplicado:"
+                            android:text="@string/detalle_interes_aplicado"
                             android:textColor="@color/text_secondary"
                             android:textSize="12sp" />
 
@@ -214,7 +228,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Total con Intereses:"
+                            android:text="@string/detalle_total_intereses"
                             android:textColor="@color/text_secondary"
                             android:textSize="12sp" />
 
@@ -238,7 +252,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Día de Cobro / Inicio:"
+                            android:text="@string/detalle_dia_cobro"
                             android:textColor="@color/text_secondary"
                             android:textSize="12sp" />
 
@@ -270,7 +284,7 @@
                     android:layout_weight="1"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="Marcar Mora"
+                    android:text="@string/detalle_btn_marcar_mora"
                     android:textColor="@color/error_text"
                     android:textSize="11sp"
                     app:cornerRadius="8dp"
@@ -285,7 +299,7 @@
                     android:layout_weight="1"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="WhatsApp Cobro"
+                    android:text="@string/detalle_btn_whatsapp"
                     android:textColor="@color/success_text"
                     android:textSize="11sp"
                     app:cornerRadius="8dp"
@@ -297,7 +311,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Cuotas Abonadas en este Crédito"
+                android:text="@string/detalle_cuotas_abonadas"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -316,19 +330,19 @@
                 android:layout_marginTop="6dp"
                 android:gravity="center"
                 android:padding="12dp"
-                android:text="Sin cuotas registradas. Realiza los cobros desde la pestaña Pagos."
+                android:text="@string/detalle_sin_pagos"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp"
                 android:visibility="visible" />
 
-            <!-- Único Botón Inferior: Cerrar -->
+            <!-- Botón Inferior: Cerrar -->
             <Button
                 android:id="@+id/btnCerrarDetalle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:backgroundTint="@color/primary"
-                android:text="Cerrar"
+                android:text="@string/detalle_prestamo_cerrar"
                 android:textColor="@color/on_primary_text" />
 
         </LinearLayout>

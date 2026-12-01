@@ -17,7 +17,7 @@ data class PrestamoActivoOption(
     val cuotaSugerida: Double
         get() = if (plazoMeses > 0) (montoTotal / plazoMeses).coerceAtMost(saldoPendiente) else saldoPendiente
 
-    override fun toString(): String = "$clienteDui - $clienteNombre"
+    override fun toString(): String = "$clienteDui\n$clienteNombre"
 }
 
 data class PagoHistorialItem(
@@ -30,7 +30,10 @@ data class PagoHistorialItem(
     val moraPagada: Double,
     val tipoPago: String,
     val fecha: Date
-)
+) {
+    val esSobrante: Boolean
+        get() = tipoPago.contains("Sobrante", ignoreCase = true) || tipoPago.contains("Excedente", ignoreCase = true)
+}
 
 data class PrestamoHistorialGroup(
     val prestamoId: String,
@@ -42,6 +45,12 @@ data class PrestamoHistorialGroup(
 ) {
     val totalAbonado: Double
         get() = pagos.sumOf { it.montoPagado }
+
+    val totalSobrante: Double
+        get() = pagos.filter { it.esSobrante }.sumOf { pago ->
+            val match = Regex("""Sobrante:\s*\$?([\d.]+)""", RegexOption.IGNORE_CASE).find(pago.tipoPago)
+            match?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+        }
 }
 
 data class ClientePagoSummary(
