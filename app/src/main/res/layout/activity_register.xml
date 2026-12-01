@@ -36,7 +36,7 @@
             android:textSize="28sp"
             android:textStyle="bold"
             android:textColor="@color/primary"
-            android:layout_marginBottom="4dp"/>
+            android:layout_marginBottom="4dp" />
 
         <!-- Subtítulo -->
         <TextView
@@ -45,7 +45,7 @@
             android:text="Gestión de Préstamos Personales"
             android:textSize="14sp"
             android:textColor="@color/text_secondary"
-            android:layout_marginBottom="24dp"/>
+            android:layout_marginBottom="24dp" />
 
         <!-- Contenedor de Pestañas (Login / Register) -->
         <LinearLayout
@@ -90,7 +90,7 @@
             android:textStyle="bold"
             android:textColor="@color/text_primary"
             android:textSize="14sp"
-            android:layout_marginBottom="8dp"/>
+            android:layout_marginBottom="8dp" />
 
         <EditText
             android:id="@+id/etNombreInput"
@@ -102,7 +102,7 @@
             android:background="@drawable/bg_rounded_edittext"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_disabled"
-            android:layout_marginBottom="16dp"/>
+            android:layout_marginBottom="16dp" />
 
         <!-- Sección Correo Electrónico -->
         <TextView
@@ -112,7 +112,7 @@
             android:textStyle="bold"
             android:textColor="@color/text_primary"
             android:textSize="14sp"
-            android:layout_marginBottom="8dp"/>
+            android:layout_marginBottom="8dp" />
 
         <EditText
             android:id="@+id/etCorreoInput"
@@ -124,7 +124,7 @@
             android:background="@drawable/bg_rounded_edittext"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_disabled"
-            android:layout_marginBottom="16dp"/>
+            android:layout_marginBottom="16dp" />
 
         <!-- Sección Contraseña -->
         <TextView
@@ -134,7 +134,7 @@
             android:textStyle="bold"
             android:textColor="@color/text_primary"
             android:textSize="14sp"
-            android:layout_marginBottom="8dp"/>
+            android:layout_marginBottom="8dp" />
 
         <!-- Contenedor con icono de ojo -->
         <RelativeLayout
@@ -177,7 +177,7 @@
             android:textColor="@color/on_primary_text"
             android:background="@drawable/bg_primary_button"
             app:backgroundTint="@null"
-            android:layout_marginBottom="16dp"/>
+            android:layout_marginBottom="16dp" />
 
         <!-- Divisor -->
         <LinearLayout
@@ -191,7 +191,7 @@
                 android:layout_width="0dp"
                 android:layout_height="1dp"
                 android:layout_weight="1"
-                android:background="@color/card_stroke"/>
+                android:background="@color/card_stroke" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -199,13 +199,13 @@
                 android:text="O registrarse con"
                 android:textSize="12sp"
                 android:textColor="@color/text_secondary"
-                android:layout_marginHorizontal="8dp"/>
+                android:layout_marginHorizontal="8dp" />
 
             <View
                 android:layout_width="0dp"
                 android:layout_height="1dp"
                 android:layout_weight="1"
-                android:background="@color/card_stroke"/>
+                android:background="@color/card_stroke" />
         </LinearLayout>
 
         <!-- Botón de Google -->
@@ -226,7 +226,7 @@
                 android:text="G "
                 android:textSize="18sp"
                 android:textStyle="bold"
-                android:textColor="#DB4437"/>
+                android:textColor="#DB4437" />
 
             <TextView
                 android:id="@+id/tvGoogleText"
@@ -235,8 +235,30 @@
                 android:text="Registrarse con Google"
                 android:textColor="@color/text_primary"
                 android:textStyle="bold"
-                android:layout_marginStart="8dp"/>
+                android:layout_marginStart="8dp" />
         </LinearLayout>
+
+        <!-- Espaciador flexible -->
+        <View
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- Badge de Estado API REST Inferior -->
+        <TextView
+            android:id="@+id/tvEstadoApiRegister"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="6dp"
+            android:text="↻ Verificando servidor API..."
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
 
     </LinearLayout>
 </ScrollView>

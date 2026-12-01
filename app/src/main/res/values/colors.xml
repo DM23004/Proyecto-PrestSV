@@ -5,19 +5,19 @@
     <color name="white">#FFFFFF</color>
 
     <!-- Colores Principales -->
-    <color name="primary">#1E3A8A</color>
-    <color name="primary_variant">#1E40AF</color>
+    <color name="primary">#1D4ED8</color>
+    <color name="primary_variant">#1E3A8A</color>
     <color name="secondary">#3B82F6</color>
     <color name="secondary_variant">#2563EB</color>
 
     <!-- Fondos y Superficies -->
-    <color name="background">#F8FAFC</color>
+    <color name="background">#F4F7FB</color>
     <color name="surface">#FFFFFF</color>
-    <color name="card_stroke">#E2E8F0</color>
+    <color name="card_stroke">#DCE4F0</color>
 
     <!-- Textos -->
     <color name="text_primary">#0F172A</color>
-    <color name="text_secondary">#64748B</color>
+    <color name="text_secondary">#475569</color>
     <color name="text_disabled">#94A3B8</color>
 
     <!-- Tarjeta Ingresos y Paginación -->
@@ -25,13 +25,13 @@
     <color name="on_primary_text">#FFFFFF</color>
 
     <!-- Alias Compatibilidad 'ps_*' -->
-    <color name="ps_bg">#F8FAFC</color>
+    <color name="ps_bg">#F4F7FB</color>
     <color name="ps_surface">#FFFFFF</color>
-    <color name="ps_accent">#1E3A8A</color>
-    <color name="ps_stroke">#E2E8F0</color>
+    <color name="ps_accent">#1D4ED8</color>
+    <color name="ps_stroke">#DCE4F0</color>
     <color name="ps_text_primary">#0F172A</color>
-    <color name="ps_text_secondary">#64748B</color>
-    <color name="ps_danger">#EF4444</color>
+    <color name="ps_text_secondary">#475569</color>
+    <color name="ps_danger">#DC2626</color>
     <color name="ps_chip">#F1F5F9</color>
     <color name="ps_success">#16A34A</color>
 
@@ -41,7 +41,7 @@
     <color name="warning_bg">#FEF3C7</color>
     <color name="warning_text">#B45309</color>
     <color name="error_bg">#FEE2E2</color>
-    <color name="error_text">#EF4444</color>
-    <color name="badge_role_bg">#EFF6FF</color>
-    <color name="badge_role_text">#1E40AF</color>
+    <color name="error_text">#DC2626</color>
+    <color name="badge_role_bg">#DBEAFE</color>
+    <color name="badge_role_text">#1D4ED8</color>
 </resources>

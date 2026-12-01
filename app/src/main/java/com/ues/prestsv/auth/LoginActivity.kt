@@ -18,6 +18,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInClient
@@ -28,18 +29,23 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.ues.prestsv.R
 import com.ues.prestsv.dashboard.DashboardActivity
+import com.ues.prestsv.sync.ApiConnectionState
+import com.ues.prestsv.sync.ApiStatus
 import com.ues.prestsv.sync.CloudSyncWorker
 import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.RegistroRequest
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
+import java.io.IOException
 import java.util.UUID
 
 class LoginActivity : AppCompatActivity() {
 
     private lateinit var auth: FirebaseAuth
     private lateinit var googleSignInClient: GoogleSignInClient
+    private lateinit var tvEstadoApiLogin: TextView
 
     private var isPasswordVisible = false
     private var isLoggingIn = false
@@ -93,6 +99,16 @@ class LoginActivity : AppCompatActivity() {
         val btnAccionPrincipal = findViewById<Button>(R.id.btnAccionPrincipal)
         val ivPasswordToggle = findViewById<ImageView>(R.id.ivPasswordToggle)
         val btnGoogle = findViewById<LinearLayout>(R.id.btnGoogle)
+        tvEstadoApiLogin = findViewById(R.id.tvEstadoApiLogin)
+
+        observarEstadoApi()
+
+        tvEstadoApiLogin.setOnClickListener {
+            lifecycleScope.launch {
+                val estado = PrestsvApiClient.verificarConexionApi(this@LoginActivity, force = true)
+                Toast.makeText(this@LoginActivity, estado.mensaje, Toast.LENGTH_LONG).show()
+            }
+        }
 
         cbRecordar?.isChecked = SessionAndOfflineAuthManager.recordarCredencialesActivo(this)
         val ultimoCorreo = SessionAndOfflineAuthManager.obtenerUltimoCorreo(this)
@@ -225,6 +241,46 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            PrestsvApiClient.verificarConexionApi(this@LoginActivity)
+        }
+    }
+
+    private fun observarEstadoApi() {
+        lifecycleScope.launch {
+            PrestsvApiClient.estadoApi.collectLatest { estado ->
+                actualizarBadgeApi(estado)
+            }
+        }
+    }
+
+    private fun actualizarBadgeApi(estado: ApiConnectionState) {
+        when (estado.status) {
+            ApiStatus.VERIFICANDO -> {
+                tvEstadoApiLogin.text = "↻ Verificando servidor API..."
+                tvEstadoApiLogin.setBackgroundResource(R.drawable.bg_chip)
+                tvEstadoApiLogin.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            }
+            ApiStatus.ONLINE -> {
+                tvEstadoApiLogin.text = "● Sincronizado vía API REST - En Línea"
+                tvEstadoApiLogin.setBackgroundResource(R.drawable.bg_status_al_dia)
+                tvEstadoApiLogin.setTextColor(ContextCompat.getColor(this, R.color.success_text))
+            }
+            ApiStatus.ERROR_API -> {
+                tvEstadoApiLogin.text = "● Servidor API no disponible (Sin respuesta)"
+                tvEstadoApiLogin.setBackgroundResource(R.drawable.bg_status_en_mora)
+                tvEstadoApiLogin.setTextColor(ContextCompat.getColor(this, R.color.error_text))
+            }
+            ApiStatus.SIN_INTERNET -> {
+                tvEstadoApiLogin.text = "● Sin conexión a internet"
+                tvEstadoApiLogin.setBackgroundResource(R.drawable.bg_status_en_mora)
+                tvEstadoApiLogin.setTextColor(ContextCompat.getColor(this, R.color.error_text))
+            }
+        }
+    }
+
     private fun autenticarConFirebaseGoogle(idToken: String) {
         val credential = GoogleAuthProvider.getCredential(idToken, null)
         val btnAccionPrincipal = findViewById<Button>(R.id.btnAccionPrincipal)
@@ -296,7 +352,7 @@ class LoginActivity : AppCompatActivity() {
                 auth.signOut()
                 finalizarLoginConError(
                     boton,
-                    "Error al vincular cuenta de Google: ${e.localizedMessage ?: "Inténtalo nuevamente."}"
+                    PrestsvApiClient.obtenerMensajeErrorAmigable(e)
                 )
             }
         }
@@ -319,7 +375,6 @@ class LoginActivity : AppCompatActivity() {
                     api.getMe()
                 } catch (e: HttpException) {
                     if (e.code() == 403 || e.code() == 404) {
-                        // Si la cuenta ya existía en Firebase Auth pero es nueva en PostgreSQL de EC2
                         api.registrarUsuario(RegistroRequest(nombre = nombreFallback))
                     } else {
                         throw e
@@ -352,11 +407,28 @@ class LoginActivity : AppCompatActivity() {
 
             } catch (e: Exception) {
                 Log.e("LoginActivity", "Error al consultar API REST en EC2", e)
-                auth.signOut()
-                finalizarLoginConError(
-                    boton,
-                    "Error al validar en servidor: ${e.localizedMessage ?: "Inténtalo nuevamente."}"
-                )
+                val emailUsuario = usuario.email.orEmpty()
+                val esFalloServidor = e is IOException || (e is HttpException && e.code() >= 500)
+                val cuentaLocal = if (esFalloServidor && emailUsuario.isNotBlank()) {
+                    SessionAndOfflineAuthManager.validarLoginOffline(this@LoginActivity, emailUsuario, passwordPlain)
+                } else null
+
+                if (cuentaLocal != null) {
+                    SessionAndOfflineAuthManager.isSessionActiveInRam = true
+                    habilitarLogin(boton)
+                    Toast.makeText(
+                        this@LoginActivity,
+                        "Servidor API no disponible · Ingresando en Modo Local (${cuentaLocal.nombre})",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    abrirDashboard()
+                } else {
+                    auth.signOut()
+                    finalizarLoginConError(
+                        boton,
+                        PrestsvApiClient.obtenerMensajeErrorAmigable(e)
+                    )
+                }
             }
         }
     }

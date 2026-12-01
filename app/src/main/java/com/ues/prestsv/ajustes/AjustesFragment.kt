@@ -6,28 +6,35 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.format.DateUtils
+import android.transition.TransitionManager
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CompoundButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -35,17 +42,24 @@ import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.switchmaterial.SwitchMaterial
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import com.google.firebase.auth.EmailAuthProvider
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import com.ues.prestsv.R
 import com.ues.prestsv.auth.LoginActivity
+import com.ues.prestsv.dashboard.DashboardActivity
+import com.ues.prestsv.notifications.AppNotificationItem
+import com.ues.prestsv.notifications.AppNotificationsManager
 import com.ues.prestsv.notifications.CobroNotificationWorker
+import com.ues.prestsv.sync.ApiConnectionState
+import com.ues.prestsv.sync.ApiStatus
 import com.ues.prestsv.sync.CloudSyncWorker
 import com.ues.prestsv.sync.OfflineSyncDatabase
 import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 class AjustesFragment : Fragment() {
@@ -59,7 +73,11 @@ class AjustesFragment : Fragment() {
     private lateinit var btnSelectorTema: View
     private lateinit var tvTemaActual: TextView
     private lateinit var switchNotificaciones: SwitchMaterial
+    private lateinit var btnCentroNotificaciones: View
+    private lateinit var tvSubtextoCentroNotif: TextView
+    private lateinit var tvBadgeContadorNotif: TextView
     private lateinit var btnCambiarPassword: View
+    private lateinit var tvTituloPassword: TextView
     private lateinit var btnCambiarCuenta: View
     private lateinit var btnCerrarSesion: View
 
@@ -67,6 +85,8 @@ class AjustesFragment : Fragment() {
 
     private var fotoMostrada = -1
     private var esperandoAjustesNotificaciones = false
+
+    private var dialogUbicacion: androidx.appcompat.app.AlertDialog? = null
 
     private val seleccionarFoto =
         registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -92,7 +112,7 @@ class AjustesFragment : Fragment() {
         }
 
     private val notifListener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
-        prefs.edit().putBoolean(PREF_NOTIF, isChecked).apply()
+        prefs.edit { putBoolean(PREF_NOTIF, isChecked) }
         if (isChecked) activarNotificaciones() else cancelarNotificacionesCobro()
     }
 
@@ -112,14 +132,58 @@ class AjustesFragment : Fragment() {
         observeViewModel()
         viewModel.cargarPerfil()
 
+        AppNotificationsManager.sincronizarNotificacionesDeCuenta(requireContext())
+
         viewLifecycleOwner.lifecycleScope.launch {
-            OfflineSyncDatabase.pendientesCountFlow.collectLatest { pendientes ->
-                actualizarEstadoSincronizacionUI(pendientes)
+            AppNotificationsManager.notificacionesFlow.collectLatest { lista ->
+                actualizarBadgeNotificacionesApp(lista)
+            }
+        }
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            combine(
+                OfflineSyncDatabase.pendientesCountFlow,
+                PrestsvApiClient.estadoApi
+            ) { pendientes, estadoApi ->
+                Pair(pendientes, estadoApi)
+            }.collectLatest { (pendientes, estadoApi) ->
+                actualizarEstadoSincronizacionUI(pendientes, estadoApi)
             }
         }
     }
 
-    private fun actualizarEstadoSincronizacionUI(pendientes: Int) {
+    private fun actualizarBadgeNotificacionesApp(lista: List<AppNotificationItem>) {
+        val ctx = context ?: return
+        val noLeidas = lista.count { !it.leida }
+        val total = lista.size
+
+        when {
+            noLeidas > 0 -> {
+                tvBadgeContadorNotif.visibility = View.VISIBLE
+                tvBadgeContadorNotif.text = noLeidas.toString()
+                tvBadgeContadorNotif.setBackgroundResource(R.drawable.bg_status_en_mora)
+                tvBadgeContadorNotif.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
+                tvSubtextoCentroNotif.text = if (noLeidas == 1) {
+                    getString(R.string.ajustes_notif_sin_leer_una)
+                } else {
+                    getString(R.string.ajustes_notif_sin_leer_varias, noLeidas)
+                }
+            }
+            total > 0 -> {
+                tvBadgeContadorNotif.visibility = View.VISIBLE
+                tvBadgeContadorNotif.text = total.toString()
+                tvBadgeContadorNotif.setBackgroundResource(R.drawable.bg_chip)
+                tvBadgeContadorNotif.setTextColor(ContextCompat.getColor(ctx, R.color.badge_role_text))
+                tvSubtextoCentroNotif.text = getString(R.string.ajustes_notif_todas_leidas, total)
+            }
+            else -> {
+                tvBadgeContadorNotif.visibility = View.GONE
+                tvSubtextoCentroNotif.text = getString(R.string.ajustes_notif_sin_pendientes)
+            }
+        }
+    }
+
+    private fun actualizarEstadoSincronizacionUI(pendientes: Int, estadoApi: ApiConnectionState) {
         val viewRoot = view ?: return
         val tvSync = viewRoot.findViewById<TextView>(R.id.tvEstadoSincronizacionFooter) ?: return
         val tvSubtextoPassword = viewRoot.findViewById<TextView>(R.id.tvSubtextoPassword)
@@ -131,16 +195,29 @@ class AjustesFragment : Fragment() {
         tvSubtextoPassword?.visibility = if (hayNet) View.GONE else View.VISIBLE
 
         when {
-            !hayNet -> {
-                tvSync.text = "● Modo Offline (Sin conexión)"
+            !hayNet || estadoApi.status == ApiStatus.SIN_INTERNET -> {
+                tvSync.text = getString(R.string.ajustes_sync_offline)
+                tvSync.setBackgroundResource(R.drawable.bg_status_en_mora)
                 tvSync.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
             }
+            estadoApi.status == ApiStatus.ERROR_API -> {
+                tvSync.text = getString(R.string.ajustes_sync_error_api)
+                tvSync.setBackgroundResource(R.drawable.bg_status_en_mora)
+                tvSync.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
+            }
+            estadoApi.status == ApiStatus.VERIFICANDO -> {
+                tvSync.text = getString(R.string.ajustes_sync_verificando)
+                tvSync.setBackgroundResource(R.drawable.bg_chip)
+                tvSync.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
+            }
             pendientes > 0 -> {
-                tvSync.text = "↻ Sincronizando $pendientes registro(s)..."
+                tvSync.text = getString(R.string.ajustes_sync_sincronizando, pendientes)
+                tvSync.setBackgroundResource(R.drawable.bg_status_inactivo)
                 tvSync.setTextColor(ContextCompat.getColor(ctx, R.color.badge_role_text))
             }
             else -> {
-                tvSync.text = "● Sincronizado Cloud API REST - En Línea"
+                tvSync.text = getString(R.string.ajustes_sync_en_linea)
+                tvSync.setBackgroundResource(R.drawable.bg_status_al_dia)
                 tvSync.setTextColor(ContextCompat.getColor(ctx, R.color.success_text))
             }
         }
@@ -148,6 +225,14 @@ class AjustesFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        actualizarTextoOpcionPassword()
+        context?.let { ctx ->
+            AppNotificationsManager.sincronizarNotificacionesDeCuenta(ctx)
+            viewLifecycleOwner.lifecycleScope.launch {
+                PrestsvApiClient.verificarConexionApi(ctx)
+            }
+        }
+
         val quiere = prefs.getBoolean(PREF_NOTIF, false)
         val permitido = notificacionesPermitidas()
 
@@ -173,18 +258,37 @@ class AjustesFragment : Fragment() {
         btnSelectorTema = v.findViewById(R.id.btnSelectorTema)
         tvTemaActual = v.findViewById(R.id.tvTemaActual)
         switchNotificaciones = v.findViewById(R.id.switchNotificaciones)
+        btnCentroNotificaciones = v.findViewById(R.id.btnCentroNotificaciones)
+        tvSubtextoCentroNotif = v.findViewById(R.id.tvSubtextoCentroNotif)
+        tvBadgeContadorNotif = v.findViewById(R.id.tvBadgeContadorNotif)
         btnCambiarPassword = v.findViewById(R.id.btnCambiarPassword)
+        tvTituloPassword = v.findViewById(R.id.tvTituloPassword)
         btnCambiarCuenta = v.findViewById(R.id.btnCambiarCuenta)
         btnCerrarSesion = v.findViewById(R.id.btnCerrarSesion)
 
+        actualizarTextoOpcionPassword()
         actualizarTextoTema(prefs.getString("modo_tema", "sistema") ?: "sistema")
         switchNotificaciones.isChecked =
             prefs.getBoolean(PREF_NOTIF, false) && notificacionesPermitidas()
     }
 
+    private fun actualizarTextoOpcionPassword() {
+        val currentUser = FirebaseAuth.getInstance().currentUser
+        val proveedores = currentUser?.providerData?.map { it.providerId }.orEmpty()
+        val esGoogleSinPassword = GoogleAuthProvider.PROVIDER_ID in proveedores &&
+                EmailAuthProvider.PROVIDER_ID !in proveedores
+
+        tvTituloPassword.text = if (esGoogleSinPassword) {
+            "Asignar contraseña"
+        } else {
+            "Cambiar contraseña"
+        }
+    }
+
     private fun setupListeners() {
         btnSelectorTema.setOnClickListener { mostrarDialogoSeleccionTema() }
         switchNotificaciones.setOnCheckedChangeListener(notifListener)
+        btnCentroNotificaciones.setOnClickListener { mostrarDialogoNotificacionesApp() }
 
         imgFotoPerfil.setOnClickListener { elegirFoto() }
         view?.findViewById<View>(R.id.btnCambiarFoto)?.setOnClickListener { elegirFoto() }
@@ -196,9 +300,9 @@ class AjustesFragment : Fragment() {
                 return@setOnClickListener
             }
 
-            val currentUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+            val currentUser = FirebaseAuth.getInstance().currentUser
             val tienePasswordRegistrada = currentUser?.providerData?.any {
-                it.providerId == com.google.firebase.auth.EmailAuthProvider.PROVIDER_ID
+                it.providerId == EmailAuthProvider.PROVIDER_ID
             } == true
 
             if (!tienePasswordRegistrada && currentUser != null) {
@@ -214,6 +318,196 @@ class AjustesFragment : Fragment() {
         view?.findViewById<TextView>(R.id.tvEstadoSincronizacionFooter)?.setOnClickListener {
             verificarEstadoApiRest()
         }
+
+        view?.findViewById<View>(R.id.btnUbicacionInstalaciones)?.setOnClickListener {
+            mostrarDialogoUbicacionInstalaciones()
+        }
+    }
+
+    private fun mostrarDialogoNotificacionesApp() {
+        val ctx = requireContext()
+        AppNotificationsManager.sincronizarNotificacionesDeCuenta(ctx)
+
+        val viewDialog = layoutInflater.inflate(
+            R.layout.dialog_notificaciones_app,
+            view as? ViewGroup,
+            false
+        )
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setView(viewDialog)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        val scrollView = viewDialog.findViewById<View>(R.id.scrollNotificacionesApp)
+        val container = viewDialog.findViewById<LinearLayout>(R.id.containerNotificacionesApp)
+        val layoutVacio = viewDialog.findViewById<View>(R.id.layoutSinNotificaciones)
+        val layoutAccionesRapidas = viewDialog.findViewById<View>(R.id.layoutAccionesRapidasNotif)
+        val tvBadgeEstadoModal = viewDialog.findViewById<TextView>(R.id.tvBadgeEstadoModalNotif)
+        val btnMarcarTodas = viewDialog.findViewById<TextView>(R.id.btnMarcarTodasLeidas)
+        val btnLimpiar = viewDialog.findViewById<TextView>(R.id.btnLimpiarNotificaciones)
+        val btnCerrar = viewDialog.findViewById<MaterialButton>(R.id.btnCerrarNotificaciones)
+
+        val expandidos = mutableSetOf<String>()
+
+        fun renderizarLista() {
+            TransitionManager.beginDelayedTransition(container)
+            container.removeAllViews()
+            val lista = AppNotificationsManager.notificacionesFlow.value
+            val noLeidas = lista.count { !it.leida }
+
+            if (noLeidas > 0) {
+                tvBadgeEstadoModal.text = if (noLeidas == 1) {
+                    getString(R.string.notif_badge_una_nueva)
+                } else {
+                    getString(R.string.notif_badge_varias_nuevas, noLeidas)
+                }
+                tvBadgeEstadoModal.setBackgroundResource(R.drawable.bg_status_en_mora)
+                tvBadgeEstadoModal.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
+                btnMarcarTodas.visibility = View.VISIBLE
+            } else {
+                tvBadgeEstadoModal.text = getString(R.string.notif_badge_al_dia)
+                tvBadgeEstadoModal.setBackgroundResource(R.drawable.bg_status_al_dia)
+                tvBadgeEstadoModal.setTextColor(ContextCompat.getColor(ctx, R.color.success_text))
+                btnMarcarTodas.visibility = View.INVISIBLE
+            }
+
+            if (lista.isEmpty()) {
+                scrollView.visibility = View.GONE
+                layoutVacio.visibility = View.VISIBLE
+                layoutAccionesRapidas.visibility = View.INVISIBLE
+                return
+            }
+
+            scrollView.visibility = View.VISIBLE
+            layoutVacio.visibility = View.GONE
+            layoutAccionesRapidas.visibility = View.VISIBLE
+
+            lista.forEach { item ->
+                val itemView = layoutInflater.inflate(R.layout.item_notificacion_app, container, false)
+                val card = itemView.findViewById<MaterialCardView>(R.id.cardNotificacionItem)
+                val puntoNoLeida = itemView.findViewById<View>(R.id.viewPuntoNoLeida)
+                val tvTipo = itemView.findViewById<TextView>(R.id.tvTipoNotif)
+                val tvFecha = itemView.findViewById<TextView>(R.id.tvFechaNotif)
+                val tvExpandir = itemView.findViewById<TextView>(R.id.tvExpandirIndicator)
+                val tvTitulo = itemView.findViewById<TextView>(R.id.tvTituloNotif)
+                val tvMensaje = itemView.findViewById<TextView>(R.id.tvMensajeNotif)
+                val layoutExpandido = itemView.findViewById<View>(R.id.layoutExpandidoNotif)
+                val btnAccion = itemView.findViewById<MaterialButton>(R.id.btnAccionNotif)
+                val btnToggleLeida = itemView.findViewById<TextView>(R.id.btnToggleLeidaNotif)
+                val btnEliminar = itemView.findViewById<TextView>(R.id.btnEliminarNotif)
+
+                val estaExpandida = item.id in expandidos
+
+                if (!item.leida) {
+                    puntoNoLeida.visibility = View.VISIBLE
+                    card.strokeColor = ContextCompat.getColor(ctx, R.color.primary)
+                    card.strokeWidth = (1.5f * resources.displayMetrics.density).toInt()
+                    tvTitulo.setTypeface(null, Typeface.BOLD)
+                    btnToggleLeida.text = getString(R.string.notif_marcar_leida)
+                } else {
+                    puntoNoLeida.visibility = View.GONE
+                    card.strokeColor = ContextCompat.getColor(ctx, R.color.card_stroke)
+                    card.strokeWidth = (1f * resources.displayMetrics.density).toInt()
+                    tvTitulo.setTypeface(null, Typeface.NORMAL)
+                    btnToggleLeida.text = getString(R.string.notif_marcar_no_leida)
+                }
+
+                tvTipo.text = item.tipo
+                when (item.tipo) {
+                    "SEGURIDAD" -> {
+                        tvTipo.setBackgroundResource(R.drawable.bg_status_en_mora)
+                        tvTipo.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
+                    }
+                    "NOVEDAD" -> {
+                        tvTipo.setBackgroundResource(R.drawable.bg_status_al_dia)
+                        tvTipo.setTextColor(ContextCompat.getColor(ctx, R.color.success_text))
+                    }
+                    else -> {
+                        tvTipo.setBackgroundResource(R.drawable.bg_chip)
+                        tvTipo.setTextColor(ContextCompat.getColor(ctx, R.color.badge_role_text))
+                    }
+                }
+
+                tvFecha.text = DateUtils.getRelativeTimeSpanString(
+                    item.fechaMillis,
+                    System.currentTimeMillis(),
+                    DateUtils.MINUTE_IN_MILLIS
+                )
+                tvTitulo.text = item.titulo
+                tvMensaje.text = item.mensaje
+
+                if (estaExpandida) {
+                    tvMensaje.visibility = View.VISIBLE
+                    layoutExpandido.visibility = View.VISIBLE
+                    tvExpandir.text = "⌃"
+                } else {
+                    tvMensaje.visibility = View.GONE
+                    layoutExpandido.visibility = View.GONE
+                    tvExpandir.text = "⌄"
+                }
+
+                if (!item.accionTipo.isNullOrBlank()) {
+                    btnAccion.visibility = View.VISIBLE
+                    btnAccion.text = item.textoAccion ?: getString(R.string.notif_accion_revisar)
+                    btnAccion.setOnClickListener {
+                        AppNotificationsManager.marcarComoLeida(ctx, item.id, true)
+                        dialog.dismiss()
+                        if (item.accionTipo == AppNotificationsManager.ACCION_ASIGNAR_PASSWORD_GOOGLE) {
+                            if (!SessionAndOfflineAuthManager.hayInternet(ctx)) {
+                                toast("Conéctate a internet para asignar una contraseña a tu cuenta.")
+                            } else {
+                                mostrarDialogoCrearPasswordGoogle()
+                            }
+                        }
+                    }
+                } else {
+                    btnAccion.visibility = View.GONE
+                }
+
+                card.setOnClickListener {
+                    if (item.id in expandidos) {
+                        expandidos.remove(item.id)
+                    } else {
+                        expandidos.add(item.id)
+                    }
+                    renderizarLista()
+                }
+
+                btnToggleLeida.setOnClickListener {
+                    AppNotificationsManager.marcarComoLeida(ctx, item.id, !item.leida)
+                    renderizarLista()
+                }
+
+                btnEliminar.setOnClickListener {
+                    expandidos.remove(item.id)
+                    AppNotificationsManager.eliminarNotificacion(ctx, item.id)
+                    renderizarLista()
+                }
+
+                container.addView(itemView)
+            }
+        }
+
+        renderizarLista()
+
+        btnMarcarTodas.setOnClickListener {
+            AppNotificationsManager.marcarTodasComoLeidas(ctx)
+            renderizarLista()
+            toast("Todas marcadas como leídas")
+        }
+
+        btnLimpiar.setOnClickListener {
+            expandidos.clear()
+            AppNotificationsManager.limpiarTodas(ctx)
+            renderizarLista()
+            toast("Notificaciones eliminadas")
+        }
+
+        btnCerrar.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        dialog.show()
     }
 
     private fun verificarEstadoApiRest() {
@@ -223,31 +517,26 @@ class AjustesFragment : Fragment() {
         val hayNet = SessionAndOfflineAuthManager.hayInternet(ctx)
 
         if (!hayNet) {
+            PrestsvApiClient.marcarSinInternet()
             toast("Modo Offline activo: operando con base local Room ($pendientes pendiente(s))")
             return
         }
 
-        if (pendientes > 0) {
-            CloudSyncWorker.encolarSincronizacionInmediata(ctx)
-            toast("Sincronizando $pendientes registro(s) con API REST en AWS EC2...")
-            return
-        }
-
         viewLifecycleOwner.lifecycleScope.launch {
-            val inicio = System.currentTimeMillis()
-            val ok = withContext(Dispatchers.IO) {
-                try {
-                    PrestsvApiClient.api.getMe()
-                    true
-                } catch (_: Exception) {
-                    false
+            val estado = PrestsvApiClient.verificarConexionApi(ctx, force = true)
+            if (estado.status == ApiStatus.ONLINE) {
+                if (pendientes > 0) {
+                    CloudSyncWorker.encolarSincronizacionInmediata(ctx)
+                    toast("${estado.mensaje} · Sincronizando $pendientes registro(s)...")
+                } else {
+                    toast("${estado.mensaje} · Base de datos sincronizada")
                 }
-            }
-            val latencia = (System.currentTimeMillis() - inicio).coerceAtLeast(1L)
-            if (ok) {
-                toast("API REST AWS EC2 operativa (${latencia} ms) · Base de datos sincronizada")
             } else {
-                toast("Conectado a internet · Respaldo local Room activo")
+                Toast.makeText(
+                    ctx,
+                    "${estado.mensaje} · Respaldo local Room activo.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -259,8 +548,12 @@ class AjustesFragment : Fragment() {
         val hayNet = SessionAndOfflineAuthManager.hayInternet(ctx)
         val limiteAlcanzado = cuentasGuardadas.size >= 3
 
-        val bottomSheetDialog = com.google.android.material.bottomsheet.BottomSheetDialog(ctx)
-        val viewDialog = layoutInflater.inflate(R.layout.dialog_cambiar_cuenta, null)
+        val bottomSheetDialog = BottomSheetDialog(ctx)
+        val viewDialog = layoutInflater.inflate(
+            R.layout.dialog_cambiar_cuenta,
+            view as? ViewGroup,
+            false
+        )
         bottomSheetDialog.setContentView(viewDialog)
 
         val tvContador = viewDialog.findViewById<TextView>(R.id.tvContadorCuentasDialog)
@@ -270,13 +563,18 @@ class AjustesFragment : Fragment() {
         val tvSubtextoAgregar = viewDialog.findViewById<TextView>(R.id.tvSubtextoAgregarCuenta)
         val tvBadgeReqInternet = viewDialog.findViewById<TextView>(R.id.tvBadgeReqInternet)
 
-        tvContador.text = "${cuentasGuardadas.size} / 3"
+        tvContador.text = getString(R.string.cuentas_contador, cuentasGuardadas.size, 3)
+
+        val colorPrimary = ContextCompat.getColor(ctx, R.color.primary)
+        val colorStrokeDefault = ContextCompat.getColor(ctx, R.color.card_stroke)
 
         cuentasGuardadas.forEach { cuenta ->
             val itemCuentaView = layoutInflater.inflate(R.layout.item_cuenta_guardada, containerCuentas, false)
+            val cardCuenta = itemCuentaView.findViewById<MaterialCardView>(R.id.cardCuentaItem)
             val tvNombre = itemCuentaView.findViewById<TextView>(R.id.tvNombreCuentaItem)
             val tvEmail = itemCuentaView.findViewById<TextView>(R.id.tvEmailCuentaItem)
             val badgeActiva = itemCuentaView.findViewById<TextView>(R.id.badgeCuentaActiva)
+            val tvChevron = itemCuentaView.findViewById<TextView>(R.id.tvChevronCuentaItem)
             val imgAvatar = itemCuentaView.findViewById<ShapeableImageView>(R.id.imgAvatarCuenta)
 
             tvNombre.text = cuenta.nombre
@@ -284,17 +582,28 @@ class AjustesFragment : Fragment() {
 
             val esActiva = cuenta.email.equals(cuentaActiva?.email, ignoreCase = true)
             if (esActiva) {
+                cardCuenta.strokeColor = colorPrimary
                 badgeActiva.visibility = View.VISIBLE
+                tvChevron.visibility = View.GONE
+            } else {
+                cardCuenta.strokeColor = colorStrokeDefault
+                badgeActiva.visibility = View.GONE
+                tvChevron.visibility = View.VISIBLE
             }
 
             val fotoPath = SessionAndOfflineAuthManager.obtenerRutaFotoLocal(ctx, cuenta.email)
             val bitmap = fotoPath?.let { BitmapFactory.decodeFile(it) }
             if (bitmap != null) {
+                imgAvatar.scaleType = ImageView.ScaleType.CENTER_CROP
                 imgAvatar.imageTintList = null
                 imgAvatar.setImageBitmap(bitmap)
+            } else {
+                imgAvatar.scaleType = ImageView.ScaleType.CENTER
+                imgAvatar.setImageResource(R.drawable.ic_user_avatar)
+                imgAvatar.imageTintList = ColorStateList.valueOf(colorPrimary)
             }
 
-            itemCuentaView.setOnClickListener {
+            cardCuenta.setOnClickListener {
                 bottomSheetDialog.dismiss()
                 if (esActiva) {
                     toast("Ya estás usando esta cuenta")
@@ -302,7 +611,7 @@ class AjustesFragment : Fragment() {
                 }
                 viewModel.cambiarCuentaActiva(cuenta) {
                     toast("Cuenta cambiada a ${cuenta.nombre}")
-                    val intent = Intent(ctx, com.ues.prestsv.dashboard.DashboardActivity::class.java).apply {
+                    val intent = Intent(ctx, DashboardActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                     }
                     startActivity(intent)
@@ -314,8 +623,8 @@ class AjustesFragment : Fragment() {
 
         when {
             limiteAlcanzado -> {
-                tvTituloAgregar.text = "Límite máximo alcanzado"
-                tvSubtextoAgregar.text = "No puedes registrar más de 3 cuentas en este dispositivo"
+                tvTituloAgregar.text = getString(R.string.cuentas_limite_titulo)
+                tvSubtextoAgregar.text = getString(R.string.cuentas_limite_subtitulo)
                 btnAgregar.alpha = 0.5f
                 tvBadgeReqInternet.visibility = View.GONE
             }
@@ -347,7 +656,11 @@ class AjustesFragment : Fragment() {
 
     private fun mostrarDialogoSeleccionTema() {
         val ctx = requireContext()
-        val dialogView = layoutInflater.inflate(R.layout.dialog_seleccionar_tema, null)
+        val dialogView = layoutInflater.inflate(
+            R.layout.dialog_seleccionar_tema,
+            view as? ViewGroup,
+            false
+        )
 
         val cardSistema = dialogView.findViewById<MaterialCardView>(R.id.cardTemaSistema)
         val cardClaro = dialogView.findViewById<MaterialCardView>(R.id.cardTemaClaro)
@@ -382,7 +695,7 @@ class AjustesFragment : Fragment() {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
 
         val seleccionar = { nuevoModo: String ->
-            prefs.edit().putString("modo_tema", nuevoModo).apply()
+            prefs.edit { putString("modo_tema", nuevoModo) }
             actualizarTextoTema(nuevoModo)
             dialog.dismiss()
             aplicarTema(nuevoModo)
@@ -398,9 +711,9 @@ class AjustesFragment : Fragment() {
 
     private fun actualizarTextoTema(modo: String) {
         tvTemaActual.text = when (modo) {
-            "claro" -> "Modo Claro"
-            "oscuro" -> "Modo Oscuro"
-            else -> "Predeterminado del sistema"
+            "claro" -> getString(R.string.tema_claro)
+            "oscuro" -> getString(R.string.tema_oscuro)
+            else -> getString(R.string.tema_sistema)
         }
     }
 
@@ -428,12 +741,14 @@ class AjustesFragment : Fragment() {
 
         val bitmap = state.fotoPath?.let { BitmapFactory.decodeFile(it) }
         if (bitmap != null) {
+            imgFotoPerfil.scaleType = ImageView.ScaleType.CENTER_CROP
             imgFotoPerfil.imageTintList = null
             imgFotoPerfil.setImageBitmap(bitmap)
         } else {
-            imgFotoPerfil.setImageResource(android.R.drawable.ic_menu_myplaces)
+            imgFotoPerfil.scaleType = ImageView.ScaleType.CENTER
+            imgFotoPerfil.setImageResource(R.drawable.ic_user_avatar)
             imgFotoPerfil.imageTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(requireContext(), R.color.ps_text_secondary)
+                ContextCompat.getColor(requireContext(), R.color.primary)
             )
         }
     }
@@ -447,13 +762,18 @@ class AjustesFragment : Fragment() {
             return
         }
 
-        val dialogView = layoutInflater.inflate(R.layout.dialog_opciones_foto, null)
+        val dialogView = layoutInflater.inflate(
+            R.layout.dialog_opciones_foto,
+            view as? ViewGroup,
+            false
+        )
         val imgPreview = dialogView.findViewById<ShapeableImageView>(R.id.imgPreviewFotoDialog)
         val cardCambiar = dialogView.findViewById<View>(R.id.cardOpcionCambiarFoto)
         val cardEliminar = dialogView.findViewById<View>(R.id.cardOpcionEliminarFoto)
         val btnCancelar = dialogView.findViewById<View>(R.id.btnCancelarOpcionesFoto)
 
         BitmapFactory.decodeFile(rutaActual)?.let { bmp ->
+            imgPreview.scaleType = ImageView.ScaleType.CENTER_CROP
             imgPreview.imageTintList = null
             imgPreview.setImageBitmap(bmp)
         }
@@ -486,7 +806,11 @@ class AjustesFragment : Fragment() {
     }
 
     private fun mostrarDialogoNombre() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_editar_nombre, null)
+        val dialogView = layoutInflater.inflate(
+            R.layout.dialog_editar_nombre,
+            view as? ViewGroup,
+            false
+        )
         val til = dialogView.findViewById<TextInputLayout>(R.id.tilNombre)
         val et = dialogView.findViewById<TextInputEditText>(R.id.etNombre)
         val btnCancelar = dialogView.findViewById<MaterialButton>(R.id.btnCancelarNombre)
@@ -526,7 +850,11 @@ class AjustesFragment : Fragment() {
     }
 
     private fun mostrarDialogoPassword() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_cambiar_password, null)
+        val dialogView = layoutInflater.inflate(
+            R.layout.dialog_cambiar_password,
+            view as? ViewGroup,
+            false
+        )
         val etActual = dialogView.findViewById<TextInputEditText>(R.id.etPasswordActual)
         val etNueva = dialogView.findViewById<TextInputEditText>(R.id.etPasswordNueva)
         val etConfirmar = dialogView.findViewById<TextInputEditText>(R.id.etPasswordConfirmar)
@@ -534,7 +862,7 @@ class AjustesFragment : Fragment() {
         val btnCancelar = dialogView.findViewById<MaterialButton>(R.id.btnCancelarPassword)
         val btnGuardar = dialogView.findViewById<MaterialButton>(R.id.btnGuardarPassword)
 
-        btnGuardar.text = "Cambiar"
+        btnGuardar.text = getString(R.string.password_btn_cambiar)
 
         val dialog = MaterialAlertDialogBuilder(requireContext())
             .setView(dialogView)
@@ -566,7 +894,11 @@ class AjustesFragment : Fragment() {
     }
 
     private fun mostrarDialogoCrearPasswordGoogle() {
-        val dialogView = layoutInflater.inflate(R.layout.dialog_cambiar_password, null)
+        val dialogView = layoutInflater.inflate(
+            R.layout.dialog_cambiar_password,
+            view as? ViewGroup,
+            false
+        )
         val tvTitulo = dialogView.findViewById<TextView>(R.id.tvTituloDialogPassword)
         val tvSubtitulo = dialogView.findViewById<TextView>(R.id.tvSubtituloDialogPassword)
         val tilActual = dialogView.findViewById<TextInputLayout>(R.id.tilPasswordActual)
@@ -577,11 +909,11 @@ class AjustesFragment : Fragment() {
         val btnCancelar = dialogView.findViewById<MaterialButton>(R.id.btnCancelarPassword)
         val btnGuardar = dialogView.findViewById<MaterialButton>(R.id.btnGuardarPassword)
 
-        tvTitulo.text = "Contraseña Offline"
-        tvSubtitulo.text = "Asigna una clave para entrar sin internet"
+        tvTitulo.text = getString(R.string.password_offline_titulo)
+        tvSubtitulo.text = getString(R.string.password_offline_subtitulo)
         tilActual.visibility = View.GONE
-        etActual.setText("GoogleAuthNoPasswordReq")
-        btnGuardar.text = "Crear Clave"
+        etActual.setText(R.string.google_auth_dummy_password)
+        btnGuardar.text = getString(R.string.password_offline_btn_crear)
 
         val dialog = MaterialAlertDialogBuilder(requireContext())
             .setView(dialogView)
@@ -599,6 +931,8 @@ class AjustesFragment : Fragment() {
             ) { error ->
                 if (error == null) {
                     dialog.dismiss()
+                    actualizarTextoOpcionPassword()
+                    context?.let { AppNotificationsManager.sincronizarNotificacionesDeCuenta(it) }
                     toast("¡Contraseña creada! Ahora puedes usarla para entrar en Modo Offline.")
                 } else {
                     tvError.text = error
@@ -632,6 +966,7 @@ class AjustesFragment : Fragment() {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun mostrarExplicacionPermiso() {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Permitir notificaciones")
@@ -669,7 +1004,7 @@ class AjustesFragment : Fragment() {
     private fun marcarSwitchNotificaciones(valor: Boolean) {
         switchNotificaciones.setOnCheckedChangeListener(null)
         switchNotificaciones.isChecked = valor
-        prefs.edit().putBoolean(PREF_NOTIF, valor).apply()
+        prefs.edit { putBoolean(PREF_NOTIF, valor) }
         switchNotificaciones.setOnCheckedChangeListener(notifListener)
     }
 
@@ -699,11 +1034,85 @@ class AjustesFragment : Fragment() {
         startActivity(intent)
     }
 
+    private fun mostrarDialogoUbicacionInstalaciones() {
+        if (dialogUbicacion?.isShowing == true) return
+
+        val ctx = context ?: return
+        val dialogView = layoutInflater.inflate(
+            R.layout.dialog_ubicacion_instalaciones,
+            view as? ViewGroup,
+            false
+        )
+
+        val mapView = dialogView.findViewById<com.google.android.gms.maps.MapView>(R.id.mapViewInstalaciones)
+        val btnCerrar = dialogView.findViewById<MaterialButton>(R.id.btnCerrarMapa)
+        val btnComoLlegar = dialogView.findViewById<MaterialButton>(R.id.btnAbrirGoogleMapsExterno)
+
+        // Coordenadas de referencia: Paseo General Escalón, San Salvador
+        val latitud = 13.7013
+        val longitud = -89.2244
+        val ubicacionOficina = com.google.android.gms.maps.model.LatLng(latitud, longitud)
+
+        mapView.onCreate(null)
+        mapView.onResume()
+        mapView.getMapAsync { googleMap ->
+            googleMap.uiSettings.isZoomControlsEnabled = true
+            googleMap.addMarker(
+                com.google.android.gms.maps.model.MarkerOptions()
+                    .position(ubicacionOficina)
+                    .title("PrestSV - Oficina Central")
+                    .snippet("Paseo General Escalón #3550")
+            )?.showInfoWindow()
+            googleMap.moveCamera(
+                com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(ubicacionOficina, 16f)
+            )
+        }
+
+        val dialog = MaterialAlertDialogBuilder(ctx)
+            .setView(dialogView)
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        dialog.setOnDismissListener {
+            mapView.onPause()
+            mapView.onDestroy()
+            dialogUbicacion = null
+        }
+
+        btnCerrar.setOnClickListener { dialog.dismiss() }
+
+        btnComoLlegar.setOnClickListener {
+            val geoUri = Uri.parse("geo:$latitud,$longitud?q=$latitud,$longitud(PrestSV+Oficina+Central)")
+            val mapIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                setPackage("com.google.android.apps.maps")
+            }
+            if (mapIntent.resolveActivity(ctx.packageManager) != null) {
+                startActivity(mapIntent)
+            } else {
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/maps/search/?api=1&query=$latitud,$longitud")
+                    )
+                )
+            }
+        }
+
+        dialogUbicacion = dialog
+        dialog.show()
+    }
+
     private fun toast(mensaje: String) {
         context?.let { Toast.makeText(it, mensaje, Toast.LENGTH_SHORT).show() }
     }
 
     private companion object {
         const val PREF_NOTIF = "notificaciones_activas"
+    }
+
+    override fun onDestroyView() {
+        dialogUbicacion?.dismiss()
+        dialogUbicacion = null
+        super.onDestroyView()
     }
 }

@@ -101,4 +101,38 @@
     <string name="pagos_msg_exceso">El monto ingresado (%1$s) supera el saldo pendiente (%2$s) del crédito.\n\n• Excedente / Sobrante: %3$s\n• Estado del Crédito: Se marcará como FINALIZADO.\n\n¿Deseas procesar este pago y registrar el sobrante al cliente?</string>
     <string name="pagos_btn_corregir_monto">Corregir Monto</string>
     <string name="detalle_saldo_a_favor">Excedente: %1$s</string>
+
+    <!-- Ajustes y Perfil -->
+    <string name="ajustes_notif_sin_leer_una">1 notificación sin leer</string>
+    <string name="ajustes_notif_sin_leer_varias">%1$d notificaciones sin leer</string>
+    <string name="ajustes_notif_todas_leidas">Todas leídas (%1$d guardada(s))</string>
+    <string name="ajustes_notif_sin_pendientes">Sin notificaciones pendientes</string>
+
+    <string name="ajustes_sync_offline">● Modo Offline (Sin conexión a internet)</string>
+    <string name="ajustes_sync_error_api">● Error de conexión con API REST (AWS EC2)</string>
+    <string name="ajustes_sync_verificando">↻ Verificando conexión con API REST…</string>
+    <string name="ajustes_sync_sincronizando">↻ Sincronizando %1$d registro(s)…</string>
+    <string name="ajustes_sync_en_linea">● Sincronizado Cloud API REST - En Línea</string>
+
+    <string name="notif_badge_una_nueva">1 NUEVA</string>
+    <string name="notif_badge_varias_nuevas">%1$d NUEVAS</string>
+    <string name="notif_badge_al_dia">AL DÍA</string>
+    <string name="notif_marcar_leida">✓ Marcar como leída</string>
+    <string name="notif_marcar_no_leida">↺ Marcar como no leída</string>
+    <string name="notif_accion_revisar">Revisar</string>
+
+    <string name="cuentas_contador">%1$d / %2$d</string>
+    <string name="cuentas_limite_titulo">Límite máximo alcanzado</string>
+    <string name="cuentas_limite_subtitulo">No puedes registrar más de 3 cuentas en este dispositivo</string>
+
+    <string name="tema_claro">Modo Claro</string>
+    <string name="tema_oscuro">Modo Oscuro</string>
+    <string name="tema_sistema">Predeterminado del sistema</string>
+
+    <string name="password_btn_cambiar">Cambiar</string>
+    <string name="password_offline_titulo">Contraseña Offline</string>
+    <string name="password_offline_subtitulo">Asigna una clave para entrar sin internet</string>
+    <string name="password_offline_btn_crear">Crear Clave</string>
+    <string name="google_auth_dummy_password" translatable="false">GoogleAuthNoPasswordReq</string>
+
 </resources>

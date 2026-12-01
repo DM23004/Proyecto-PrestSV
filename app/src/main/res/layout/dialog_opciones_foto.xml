@@ -7,9 +7,9 @@
     android:layout_margin="16dp"
     app:cardBackgroundColor="@color/surface"
     app:cardCornerRadius="22dp"
-    app:cardElevation="10dp"
+    app:cardElevation="0dp"
     app:strokeColor="@color/card_stroke"
-    app:strokeWidth="1dp">
+    app:strokeWidth="1.2dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -28,12 +28,14 @@
                 android:id="@+id/imgPreviewFotoDialog"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:background="@drawable/bg_avatar"
+                android:background="@color/badge_role_bg"
+                android:padding="10dp"
                 android:scaleType="centerCrop"
-                android:src="@android:drawable/ic_menu_myplaces"
+                android:src="@drawable/ic_user_avatar"
                 app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full"
                 app:strokeColor="@color/primary"
-                app:strokeWidth="1.5dp" />
+                app:strokeWidth="1.5dp"
+                app:tint="@color/primary" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -111,7 +113,7 @@
                         android:layout_height="20dp"
                         android:layout_gravity="center"
                         android:contentDescription="@null"
-                        android:src="@android:drawable/ic_menu_camera"
+                        android:src="@drawable/ic_camera_badge"
                         app:tint="@color/badge_role_text" />
                 </com.google.android.material.card.MaterialCardView>
 
@@ -184,7 +186,7 @@
                         android:layout_height="20dp"
                         android:layout_gravity="center"
                         android:contentDescription="@null"
-                        android:src="@android:drawable/ic_menu_delete"
+                        android:src="@drawable/ic_delete_trash"
                         app:tint="@color/error_text" />
                 </com.google.android.material.card.MaterialCardView>
 
@@ -232,10 +234,10 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Cancelar"
-            android:textColor="@color/text_secondary"
+            android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:textStyle="bold"
-            app:cornerRadius="10dp"
+            app:cornerRadius="12dp"
             app:strokeColor="@color/card_stroke" />
 
     </LinearLayout>

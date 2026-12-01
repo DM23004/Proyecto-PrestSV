@@ -281,13 +281,19 @@ class AjustesViewModel(app: Application) : AndroidViewModel(app) {
         val user = auth.currentUser ?: return onResult("No hay una sesión activa en la nube.")
         val email = user.email ?: return onResult("Tu cuenta de Google no tiene un correo válido.")
 
-        if (nueva.length < 6) return onResult("La contraseña debe tener al menos 6 caracteres.")
+        if (nueva.length < 8) return onResult("La contraseña debe tener al menos 8 caracteres.")
+        if (!nueva.any { it.isUpperCase() } || !nueva.any { it.isLowerCase() } ||
+            !nueva.any { it.isDigit() } || !nueva.any { !it.isLetterOrDigit() }
+        ) {
+            return onResult("Debe incluir mayúscula, minúscula, número y carácter especial.")
+        }
         if (nueva != confirmacion) return onResult("Las contraseñas no coinciden.")
 
         viewModelScope.launch {
             try {
                 val credential = EmailAuthProvider.getCredential(email, nueva)
                 user.linkWithCredential(credential).esperar()
+                user.reload().esperar()
 
                 val cuentaLocal = SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)
                 if (cuentaLocal != null) {

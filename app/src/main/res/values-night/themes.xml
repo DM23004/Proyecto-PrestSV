@@ -7,6 +7,7 @@
 
         <item name="android:windowBackground">@color/background</item>
         <item name="colorSurface">@color/surface</item>
+        <item name="elevationOverlayEnabled">false</item>
 
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
@@ -42,7 +43,7 @@
     <!-- Estilo para diálogos unificados en modo oscuro -->
     <style name="Theme.PrestSV.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="colorSurface">@color/surface</item>
+        <item name="elevationOverlayEnabled">false</item>
         <item name="dialogCornerRadius">20dp</item>
     </style>
-
 </resources>

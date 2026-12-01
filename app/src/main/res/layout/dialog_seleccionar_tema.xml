@@ -7,9 +7,9 @@
     android:layout_margin="16dp"
     app:cardBackgroundColor="@color/surface"
     app:cardCornerRadius="22dp"
-    app:cardElevation="10dp"
+    app:cardElevation="0dp"
     app:strokeColor="@color/card_stroke"
-    app:strokeWidth="1dp">
+    app:strokeWidth="1.2dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -17,7 +17,7 @@
         android:orientation="vertical"
         android:padding="20dp">
 
-        <!-- 1. Cabecera Ejecutiva -->
+        <!-- Cabecera Ejecutiva -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -95,7 +95,7 @@
             app:cardElevation="0dp"
             app:rippleColor="@color/primary"
             app:strokeColor="@color/card_stroke"
-            app:strokeWidth="1dp">
+            app:strokeWidth="1.2dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -155,7 +155,7 @@
             app:cardElevation="0dp"
             app:rippleColor="@color/primary"
             app:strokeColor="@color/card_stroke"
-            app:strokeWidth="1dp">
+            app:strokeWidth="1.2dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -215,7 +215,7 @@
             app:cardElevation="0dp"
             app:rippleColor="@color/primary"
             app:strokeColor="@color/card_stroke"
-            app:strokeWidth="1dp">
+            app:strokeWidth="1.2dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -272,10 +272,10 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:text="Cancelar"
-            android:textColor="@color/text_secondary"
+            android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:textStyle="bold"
-            app:cornerRadius="10dp"
+            app:cornerRadius="12dp"
             app:strokeColor="@color/card_stroke" />
 
     </LinearLayout>

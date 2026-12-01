@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInClient
@@ -29,10 +30,13 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.ues.prestsv.R
 import com.ues.prestsv.dashboard.DashboardActivity
+import com.ues.prestsv.sync.ApiConnectionState
+import com.ues.prestsv.sync.ApiStatus
 import com.ues.prestsv.sync.CloudSyncWorker
 import com.ues.prestsv.sync.PrestsvApiClient
 import com.ues.prestsv.sync.RegistroRequest
 import com.ues.prestsv.sync.SessionAndOfflineAuthManager
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.util.UUID
@@ -41,6 +45,7 @@ class RegisterActivity : AppCompatActivity() {
 
     private lateinit var auth: FirebaseAuth
     private lateinit var googleSignInClient: GoogleSignInClient
+    private lateinit var tvEstadoApiRegister: TextView
 
     private var isPasswordVisible = false
     private var isRegistering = false
@@ -87,6 +92,16 @@ class RegisterActivity : AppCompatActivity() {
         val btnAccionPrincipal = findViewById<Button>(R.id.btnAccionPrincipal)
         val ivPasswordToggle = findViewById<ImageView>(R.id.ivPasswordToggle)
         val btnGoogle = findViewById<LinearLayout>(R.id.btnGoogle)
+        tvEstadoApiRegister = findViewById(R.id.tvEstadoApiRegister)
+
+        observarEstadoApi()
+
+        tvEstadoApiRegister.setOnClickListener {
+            lifecycleScope.launch {
+                val estado = PrestsvApiClient.verificarConexionApi(this@RegisterActivity, force = true)
+                Toast.makeText(this@RegisterActivity, estado.mensaje, Toast.LENGTH_LONG).show()
+            }
+        }
 
         tabLogin.setOnClickListener {
             if (isRegistering) return@setOnClickListener
@@ -147,6 +162,11 @@ class RegisterActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
+            if (!SessionAndOfflineAuthManager.hayInternet(this)) {
+                Toast.makeText(this, "Se requiere conexión a internet para crear una cuenta.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+
             isRegistering = true
             cambiarEstadoBoton(btnAccionPrincipal, false)
 
@@ -203,6 +223,46 @@ class RegisterActivity : AppCompatActivity() {
                 etContrasena.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
             etContrasena.setSelection(etContrasena.text.length)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            PrestsvApiClient.verificarConexionApi(this@RegisterActivity)
+        }
+    }
+
+    private fun observarEstadoApi() {
+        lifecycleScope.launch {
+            PrestsvApiClient.estadoApi.collectLatest { estado ->
+                actualizarBadgeApi(estado)
+            }
+        }
+    }
+
+    private fun actualizarBadgeApi(estado: ApiConnectionState) {
+        when (estado.status) {
+            ApiStatus.VERIFICANDO -> {
+                tvEstadoApiRegister.text = "↻ Verificando servidor API..."
+                tvEstadoApiRegister.setBackgroundResource(R.drawable.bg_chip)
+                tvEstadoApiRegister.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+            }
+            ApiStatus.ONLINE -> {
+                tvEstadoApiRegister.text = "● Sincronizado vía API REST - En Línea"
+                tvEstadoApiRegister.setBackgroundResource(R.drawable.bg_status_al_dia)
+                tvEstadoApiRegister.setTextColor(ContextCompat.getColor(this, R.color.success_text))
+            }
+            ApiStatus.ERROR_API -> {
+                tvEstadoApiRegister.text = "● Servidor API no disponible (Sin respuesta)"
+                tvEstadoApiRegister.setBackgroundResource(R.drawable.bg_status_en_mora)
+                tvEstadoApiRegister.setTextColor(ContextCompat.getColor(this, R.color.error_text))
+            }
+            ApiStatus.SIN_INTERNET -> {
+                tvEstadoApiRegister.text = "● Sin conexión a internet"
+                tvEstadoApiRegister.setBackgroundResource(R.drawable.bg_status_en_mora)
+                tvEstadoApiRegister.setTextColor(ContextCompat.getColor(this, R.color.error_text))
+            }
         }
     }
 
@@ -277,7 +337,7 @@ class RegisterActivity : AppCompatActivity() {
                 auth.signOut()
                 finalizarConError(
                     boton,
-                    "Error al vincular cuenta de Google: ${e.localizedMessage ?: "Inténtalo nuevamente."}"
+                    PrestsvApiClient.obtenerMensajeErrorAmigable(e)
                 )
             }
         }
@@ -344,7 +404,7 @@ class RegisterActivity : AppCompatActivity() {
 
             } catch (e: Exception) {
                 Log.e("RegisterActivity", "Error registrando usuario en API REST", e)
-                eliminarCuentaFirebasePorError(boton)
+                eliminarCuentaFirebasePorError(boton, PrestsvApiClient.obtenerMensajeErrorAmigable(e))
             }
         }
     }
@@ -360,18 +420,18 @@ class RegisterActivity : AppCompatActivity() {
         return tieneMayuscula && tieneMinuscula && tieneNumero && tieneEspecial
     }
 
-    private fun eliminarCuentaFirebasePorError(boton: Button) {
+    private fun eliminarCuentaFirebasePorError(boton: Button, detalleError: String) {
         val usuario = auth.currentUser
 
         if (usuario == null) {
-            finalizarConError(boton, "No fue posible completar el registro.")
+            finalizarConError(boton, "No fue posible completar el registro: $detalleError")
             return
         }
 
         usuario.delete()
             .addOnCompleteListener {
                 auth.signOut()
-                finalizarConError(boton, "No fue posible completar el registro en el servidor. Inténtalo nuevamente.")
+                finalizarConError(boton, "No se pudo completar el registro: $detalleError")
             }
     }
 

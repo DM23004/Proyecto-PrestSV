@@ -1,235 +1,250 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="24dp"
-    android:gravity="center_horizontal"
-    android:background="@color/background">
+    android:background="@color/background"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true">
 
-    <!-- Logo ($) -->
-    <ImageView
-        android:id="@+id/logoImageView"
-        android:layout_width="80dp"
-        android:layout_height="80dp"
-        android:layout_marginTop="32dp"
-        android:layout_marginBottom="16dp"
-        android:background="@drawable/bg_logo_icon"
-        android:src="@drawable/ic_dollar_icon"
-        android:padding="20dp"
-        app:tint="@color/on_primary_text" />
-
-    <!-- Título Principal -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="PrestSV"
-        android:textSize="28sp"
-        android:textStyle="bold"
-        android:textColor="@color/primary"
-        android:layout_marginBottom="4dp"/>
-
-    <!-- Subtítulo -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Gestión de Préstamos Personales"
-        android:textSize="14sp"
-        android:textColor="@color/text_secondary"
-        android:layout_marginBottom="24dp"/>
-
-    <!-- Contenedor de Pestañas (Login / Register) -->
     <LinearLayout
-        android:id="@+id/tabsContainer"
         android:layout_width="match_parent"
-        android:layout_height="50dp"
-        android:orientation="horizontal"
-        android:background="@drawable/bg_tabs_container"
-        android:padding="4dp"
-        android:layout_marginBottom="24dp">
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="32dp">
 
-        <TextView
-            android:id="@+id/tabLogin"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:text="Iniciar Sesión"
-            android:gravity="center"
-            android:textColor="@color/on_primary_text"
-            android:textStyle="bold"
-            android:background="@drawable/bg_page_active" />
+        <!-- Logo ($) -->
+        <ImageView
+            android:id="@+id/logoImageView"
+            android:layout_width="80dp"
+            android:layout_height="80dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_logo_icon"
+            android:padding="20dp"
+            android:src="@drawable/ic_dollar_icon"
+            app:tint="@color/on_primary_text" />
 
+        <!-- Título Principal -->
         <TextView
-            android:id="@+id/tabRegister"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:text="Registrarse"
-            android:gravity="center"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="4dp"
+            android:text="PrestSV"
+            android:textColor="@color/primary"
+            android:textSize="28sp"
+            android:textStyle="bold" />
+
+        <!-- Subtítulo -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp"
+            android:text="Gestión de Préstamos Personales"
             android:textColor="@color/text_secondary"
-            android:textStyle="normal"
-            android:background="@android:color/transparent" />
-    </LinearLayout>
+            android:textSize="14sp" />
 
-    <!-- Sección Correo Electrónico -->
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Correo Electrónico"
-        android:textStyle="bold"
-        android:textColor="@color/text_primary"
-        android:textSize="14sp"
-        android:layout_marginBottom="8dp"/>
+        <!-- Contenedor de Pestañas (Login / Register) -->
+        <LinearLayout
+            android:id="@+id/tabsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginBottom="24dp"
+            android:background="@drawable/bg_tabs_container"
+            android:orientation="horizontal"
+            android:padding="4dp">
 
-    <EditText
-        android:id="@+id/etCorreoInput"
-        android:layout_width="match_parent"
-        android:layout_height="55dp"
-        android:hint="admin@prestsv.com"
-        android:inputType="textEmailAddress"
-        android:padding="16dp"
-        android:background="@drawable/bg_rounded_edittext"
-        android:textColor="@color/text_primary"
-        android:textColorHint="@color/text_disabled"
-        android:layout_marginBottom="16dp"/>
+            <TextView
+                android:id="@+id/tabLogin"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_page_active"
+                android:gravity="center"
+                android:text="Iniciar Sesión"
+                android:textColor="@color/on_primary_text"
+                android:textStyle="bold" />
 
-    <!-- Sección Contraseña -->
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Contraseña"
-        android:textStyle="bold"
-        android:textColor="@color/text_primary"
-        android:textSize="14sp"
-        android:layout_marginBottom="8dp"/>
+            <TextView
+                android:id="@+id/tabRegister"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:gravity="center"
+                android:text="Registrarse"
+                android:textColor="@color/text_secondary"
+                android:textStyle="normal" />
+        </LinearLayout>
 
-    <!-- Contenedor con icono de ojo -->
-    <RelativeLayout
-        android:layout_width="match_parent"
-        android:layout_height="55dp"
-        android:background="@drawable/bg_rounded_edittext"
-        android:layout_marginBottom="12dp">
+        <!-- Sección Correo Electrónico -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="Correo Electrónico"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
         <EditText
-            android:id="@+id/etContrasenaInput"
+            android:id="@+id/etCorreoInput"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:hint="••••••••••••"
-            android:inputType="textPassword"
-            android:paddingStart="16dp"
-            android:paddingEnd="48dp"
-            android:background="@android:color/transparent"
+            android:layout_height="55dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_rounded_edittext"
+            android:hint="admin@prestsv.com"
+            android:inputType="textEmailAddress"
+            android:padding="16dp"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_disabled" />
 
-        <ImageView
-            android:id="@+id/ivPasswordToggle"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
-            android:layout_marginEnd="16dp"
-            android:src="@drawable/ic_eye_icon"
-            app:tint="@color/text_secondary" />
-    </RelativeLayout>
-
-    <!-- CHECKBOX: Recordar Credenciales -->
-    <CheckBox
-        android:id="@+id/cbRecordarCredenciales"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Recordar mis credenciales en este dispositivo"
-        android:textColor="@color/text_secondary"
-        android:textSize="13sp"
-        android:layout_marginBottom="16dp"
-        android:checked="true" />
-
-    <!-- Botón Principal -->
-    <Button
-        android:id="@+id/btnAccionPrincipal"
-        android:layout_width="match_parent"
-        android:layout_height="55dp"
-        android:text="INGRESAR AL SISTEMA"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:textColor="@color/on_primary_text"
-        android:background="@drawable/bg_primary_button"
-        app:backgroundTint="@null"
-        android:layout_marginBottom="16dp"/>
-
-    <!-- Divisor -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginBottom="16dp">
-
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1"
-            android:background="@color/card_stroke"/>
-
+        <!-- Sección Contraseña -->
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="O continuar con"
-            android:textSize="12sp"
-            android:textColor="@color/text_secondary"
-            android:layout_marginHorizontal="8dp"/>
-
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1"
-            android:background="@color/card_stroke"/>
-    </LinearLayout>
-
-    <!-- Botón de Google -->
-    <LinearLayout
-        android:id="@+id/btnGoogle"
-        android:layout_width="match_parent"
-        android:layout_height="55dp"
-        android:orientation="horizontal"
-        android:gravity="center"
-        android:background="@drawable/bg_rounded_edittext"
-        android:clickable="true"
-        android:focusable="true">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="G "
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:textColor="#DB4437"/>
-
-        <TextView
-            android:id="@+id/tvGoogleText"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Iniciar sesión con Google"
+            android:layout_marginBottom="8dp"
+            android:text="Contraseña"
             android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <!-- Contenedor con icono de ojo -->
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_rounded_edittext">
+
+            <EditText
+                android:id="@+id/etContrasenaInput"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent"
+                android:hint="••••••••••••"
+                android:inputType="textPassword"
+                android:paddingStart="16dp"
+                android:paddingEnd="48dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_disabled" />
+
+            <ImageView
+                android:id="@+id/ivPasswordToggle"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:layout_marginEnd="16dp"
+                android:src="@drawable/ic_eye_icon"
+                app:tint="@color/text_secondary" />
+        </RelativeLayout>
+
+        <!-- CHECKBOX: Recordar Credenciales -->
+        <CheckBox
+            android:id="@+id/cbRecordarCredenciales"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:checked="true"
+            android:text="Recordar mis credenciales en este dispositivo"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <!-- Botón Principal -->
+        <Button
+            android:id="@+id/btnAccionPrincipal"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_primary_button"
+            android:text="INGRESAR AL SISTEMA"
+            android:textColor="@color/on_primary_text"
+            android:textSize="16sp"
             android:textStyle="bold"
-            android:layout_marginStart="8dp"/>
+            app:backgroundTint="@null" />
+
+        <!-- Divisor -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:background="@color/card_stroke" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="8dp"
+                android:text="O continuar con"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:background="@color/card_stroke" />
+        </LinearLayout>
+
+        <!-- Botón de Google -->
+        <LinearLayout
+            android:id="@+id/btnGoogle"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:layout_marginBottom="24dp"
+            android:background="@drawable/bg_rounded_edittext"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="G "
+                android:textColor="#DB4437"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvGoogleText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Iniciar sesión con Google"
+                android:textColor="@color/text_primary"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Espaciador flexible -->
+        <View
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- Badge de Estado API REST Inferior -->
+        <TextView
+            android:id="@+id/tvEstadoApiLogin"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="6dp"
+            android:text="↻ Verificando servidor API..."
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </LinearLayout>
-
-    <!-- Espaciador flexible -->
-    <View
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
-
-    <!-- Texto de Sincronización Inferior -->
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Sincronizado vía API REST"
-        android:textSize="12sp"
-        android:textColor="@color/text_disabled"
-        android:layout_marginBottom="16dp" />
-
-</LinearLayout>
+</androidx.core.widget.NestedScrollView>

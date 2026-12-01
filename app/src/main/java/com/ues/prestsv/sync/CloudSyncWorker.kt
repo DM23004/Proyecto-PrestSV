@@ -73,6 +73,7 @@ class CloudSyncWorker(
         }
 
         if (!SessionAndOfflineAuthManager.hayInternet(ctx)) {
+            PrestsvApiClient.marcarSinInternet()
             SyncStatus.set("Sin conexión a internet validada")
             return Result.retry()
         }
@@ -90,12 +91,15 @@ class CloudSyncWorker(
         return try {
             val userDb = try {
                 api.getMe()
-            } catch (e: Exception) {
-                // Si el usuario está en Firebase pero aún no en PostgreSQL de EC2, lo auto-registramos
-                val nombreFallback = currentUser.displayName?.takeIf { it.isNotBlank() }
-                    ?: SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)?.nombre
-                    ?: "Administrador"
-                api.registrarUsuario(RegistroRequest(nombre = nombreFallback))
+            } catch (e: retrofit2.HttpException) {
+                if (e.code() == 403 || e.code() == 404) {
+                    val nombreFallback = currentUser.displayName?.takeIf { it.isNotBlank() }
+                        ?: SessionAndOfflineAuthManager.obtenerCuentaLocalActiva(ctx)?.nombre
+                        ?: "Administrador"
+                    api.registrarUsuario(RegistroRequest(nombre = nombreFallback))
+                } else {
+                    throw e
+                }
             }
 
             val adminUuid = UUID.fromString(userDb.id)
@@ -127,7 +131,7 @@ class CloudSyncWorker(
                     Result.success()
                 }
                 fallos > 0 -> {
-                    SyncStatus.set("Error al subir: ${ultimoError ?: "desconocido"}")
+                    SyncStatus.set(ultimoError ?: "Error al sincronizar con el servidor API")
                     Result.retry()
                 }
                 cuentaNoCoincide -> {
@@ -143,14 +147,14 @@ class CloudSyncWorker(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.e(TAG, "Error general de sincronización con API REST", e)
-            SyncStatus.set("Error de conexión con servidor EC2: ${e.message ?: e.javaClass.simpleName}")
+            SyncStatus.set(PrestsvApiClient.obtenerMensajeErrorAmigable(e))
             Result.retry()
         }
     }
 
     private fun registrarError(e: Exception, contexto: String) {
         if (e is CancellationException) throw e
-        ultimoError = "$contexto: ${e.message ?: e.javaClass.simpleName}"
+        ultimoError = "Al $contexto: ${PrestsvApiClient.obtenerMensajeErrorAmigable(e)}"
         Log.e(TAG, "Fallo $contexto", e)
     }
 
@@ -227,7 +231,7 @@ class CloudSyncWorker(
 
             for (pago in pagosPend) {
                 try {
-                    if (pago.prestamoId in idsPrestamosEnCola) continue // espera a que suba su préstamo
+                    if (pago.prestamoId in idsPrestamosEnCola) continue
 
                     api.putPago(
                         id = pago.localId,

@@ -21,11 +21,18 @@
         android:usesCleartextTraffic="false"
         tools:targetApi="31">
 
+        <!-- API Key de Google Maps (inyectada desde local.properties) -->
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}" />
+
         <!-- PANTALLA SPLASH COMO PUNTO DE ENTRADA PRINCIPAL -->
         <activity
             android:name=".auth.SplashActivity"
             android:exported="true"
-            android:theme="@style/Theme.PrestSV.Splash">
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.PrestSV.Splash"
+            tools:ignore="LockedOrientationActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -35,17 +42,23 @@
         <!-- PANTALLA DE LOGIN -->
         <activity
             android:name=".auth.LoginActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity" />
 
         <!-- PANTALLA DE REGISTRO -->
         <activity
             android:name=".auth.RegisterActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity" />
 
         <!-- DASHBOARD PRINCIPAL -->
         <activity
             android:name=".dashboard.DashboardActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity" />
 
     </application>
 
