@@ -59,7 +59,7 @@ class ClienteAdapter(
                 holder.estado.text = "Al día"
                 holder.estado.setTextColor(
                     holder.itemView.context.getColor(
-                        R.color.ps_success_text
+                        android.R.color.holo_green_dark
                     )
                 )
                 holder.estado.setBackgroundResource(
@@ -73,7 +73,7 @@ class ClienteAdapter(
                 holder.estado.text = "En Mora"
                 holder.estado.setTextColor(
                     holder.itemView.context.getColor(
-                        R.color.ps_danger_text
+                        android.R.color.holo_red_dark
                     )
                 )
                 holder.estado.setBackgroundResource(
@@ -86,7 +86,7 @@ class ClienteAdapter(
                 holder.estado.text = "Inactivo"
                 holder.estado.setTextColor(
                     holder.itemView.context.getColor(
-                        R.color.ps_info_text
+                        android.R.color.holo_blue_dark
                     )
                 )
                 holder.estado.setBackgroundResource(

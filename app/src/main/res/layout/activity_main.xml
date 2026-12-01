@@ -7,7 +7,7 @@
     android:orientation="vertical"
     android:padding="24dp"
     android:gravity="center_horizontal"
-    android:background="@color/ps_bg">
+    android:background="@color/background">
 
     <!-- Logo ($) -->
     <ImageView
@@ -19,7 +19,7 @@
         android:background="@drawable/bg_logo_icon"
         android:src="@drawable/ic_dollar_icon"
         android:padding="20dp"
-        app:tint="@color/ps_on_primary" />
+        app:tint="@color/white" />
 
     <!-- Título Principal -->
     <TextView
@@ -28,7 +28,7 @@
         android:text="PrestSV"
         android:textSize="28sp"
         android:textStyle="bold"
-        android:textColor="@color/ps_accent"
+        android:textColor="@color/primary"
         android:layout_marginBottom="4dp"/>
 
     <!-- Subtítulo -->
@@ -37,7 +37,7 @@
         android:layout_height="wrap_content"
         android:text="Gestión de Préstamos Personales"
         android:textSize="14sp"
-        android:textColor="@color/ps_text_secondary"
+        android:textColor="@color/text_secondary"
         android:layout_marginBottom="24dp"/>
 
     <!-- Contenedor de Pestañas (Login / Register) -->
@@ -57,7 +57,7 @@
             android:layout_weight="1"
             android:text="Iniciar Sesión"
             android:gravity="center"
-            android:textColor="@color/ps_on_primary"
+            android:textColor="@color/white"
             android:textStyle="bold"
             android:background="@drawable/bg_tab_active" />
 
@@ -68,7 +68,7 @@
             android:layout_weight="1"
             android:text="Registrarse"
             android:gravity="center"
-            android:textColor="@color/ps_text_secondary"
+            android:textColor="@color/text_secondary"
             android:textStyle="normal"
             android:background="@android:color/transparent" />
     </LinearLayout>
@@ -79,7 +79,7 @@
         android:layout_height="wrap_content"
         android:text="Correo Electrónico"
         android:textStyle="bold"
-        android:textColor="@color/ps_text_primary"
+        android:textColor="@color/text_primary"
         android:textSize="14sp"
         android:layout_marginBottom="8dp"/>
 
@@ -91,7 +91,8 @@
         android:inputType="textEmailAddress"
         android:padding="16dp"
         android:background="@drawable/bg_rounded_edittext"
-        android:textColorHint="@color/ps_text_hint"
+        android:textColor="@color/text_primary"
+        android:textColorHint="@color/text_disabled"
         android:layout_marginBottom="16dp"/>
 
     <!-- Sección Contraseña -->
@@ -100,7 +101,7 @@
         android:layout_height="wrap_content"
         android:text="Contraseña"
         android:textStyle="bold"
-        android:textColor="@color/ps_text_primary"
+        android:textColor="@color/text_primary"
         android:textSize="14sp"
         android:layout_marginBottom="8dp"/>
 
@@ -120,7 +121,8 @@
             android:paddingStart="16dp"
             android:paddingEnd="48dp"
             android:background="@android:color/transparent"
-            android:textColorHint="@color/ps_text_hint" />
+            android:textColor="@color/text_primary"
+            android:textColorHint="@color/text_disabled" />
 
         <ImageView
             android:id="@+id/ivPasswordToggle"
@@ -130,10 +132,10 @@
             android:layout_centerVertical="true"
             android:layout_marginEnd="16dp"
             android:src="@drawable/ic_eye_icon"
-            app:tint="@color/ps_text_secondary" />
+            app:tint="@color/text_secondary" />
     </RelativeLayout>
 
-    <!-- Botón Principal (Cambiará su texto según la pestaña) -->
+    <!-- Botón Principal -->
     <Button
         android:id="@+id/btnAccionPrincipal"
         android:layout_width="match_parent"
@@ -141,12 +143,12 @@
         android:text="INGRESAR AL SISTEMA"
         android:textSize="16sp"
         android:textStyle="bold"
-        android:textColor="@color/ps_on_primary"
+        android:textColor="@color/white"
         android:background="@drawable/bg_primary_button"
         app:backgroundTint="@null"
         android:layout_marginBottom="16dp"/>
 
-    <!-- O divisor ("O continuar con") -->
+    <!-- Divisor -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -158,21 +160,21 @@
             android:layout_width="0dp"
             android:layout_height="1dp"
             android:layout_weight="1"
-            android:background="@color/ps_stroke"/>
+            android:background="@color/card_stroke"/>
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="O continuar con"
             android:textSize="12sp"
-            android:textColor="@color/ps_text_secondary"
+            android:textColor="@color/text_secondary"
             android:layout_marginHorizontal="8dp"/>
 
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"
             android:layout_weight="1"
-            android:background="@color/ps_stroke"/>
+            android:background="@color/card_stroke"/>
     </LinearLayout>
 
     <!-- Botón de Google -->
@@ -186,7 +188,6 @@
         android:clickable="true"
         android:focusable="true">
 
-        <!-- Necesitarás un icono de Google en tus drawables, por ahora uso un texto representativo -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -200,7 +201,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Iniciar sesión con Google"
-            android:textColor="@color/ps_text_primary"
+            android:textColor="@color/text_primary"
             android:textStyle="bold"
             android:layout_marginStart="8dp"/>
     </LinearLayout>
@@ -217,7 +218,7 @@
         android:layout_height="wrap_content"
         android:text="Sincronizado vía API REST"
         android:textSize="12sp"
-        android:textColor="@color/ps_text_hint"
+        android:textColor="@color/text_disabled"
         android:layout_marginBottom="16dp" />
 
 </LinearLayout>

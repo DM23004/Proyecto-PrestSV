@@ -1,0 +1,6 @@
+connectorId: "prestsv"
+
+generate:
+  kotlinSdk:
+    outputDir: "../../app/src/main/java"
+    package: "com.ues.prestsv.dataconnect"

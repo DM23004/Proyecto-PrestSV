@@ -165,14 +165,14 @@ class PrestamosFragment : Fragment() {
 
         if (state.paginaActual == 1) {
             tvPagina1.setBackgroundResource(R.drawable.bg_page_active)
-            tvPagina1.setTextColor(ContextCompat.getColor(requireContext(), R.color.ps_on_primary))
+            tvPagina1.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.white))
             tvPagina2.setBackgroundResource(R.drawable.bg_page_inactive)
-            tvPagina2.setTextColor(ContextCompat.getColor(requireContext(), R.color.ps_text_secondary))
+            tvPagina2.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
         } else {
             tvPagina2.setBackgroundResource(R.drawable.bg_page_active)
-            tvPagina2.setTextColor(ContextCompat.getColor(requireContext(), R.color.ps_on_primary))
+            tvPagina2.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.white))
             tvPagina1.setBackgroundResource(R.drawable.bg_page_inactive)
-            tvPagina1.setTextColor(ContextCompat.getColor(requireContext(), R.color.ps_text_secondary))
+            tvPagina1.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
         }
     }
 }

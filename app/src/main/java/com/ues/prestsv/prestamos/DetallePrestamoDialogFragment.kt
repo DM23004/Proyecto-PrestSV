@@ -112,18 +112,18 @@ class DetallePrestamoDialogFragment : DialogFragment() {
         when (prestamo.estado.lowercase(Locale.ROOT)) {
             "en mora" -> {
                 tvBadge.setBackgroundResource(R.drawable.bg_status_en_mora)
-                tvBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.ps_danger_text))
+                tvBadge.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_red_dark))
                 btnCambiarMora.text = "Quitar Mora (Al día)"
             }
             "finalizado" -> {
                 tvBadge.setBackgroundResource(R.drawable.bg_status_inactivo)
-                tvBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.ps_text_secondary))
+                tvBadge.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
                 btnCambiarMora.isEnabled = false
                 btnCambiarMora.text = "Crédito Finalizado"
             }
             else -> {
                 tvBadge.setBackgroundResource(R.drawable.bg_status_al_dia)
-                tvBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.ps_success_text))
+                tvBadge.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_green_dark))
                 btnCambiarMora.text = "Marcar en Mora"
             }
         }
@@ -162,14 +162,14 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                             text = "${pago.tipoPago} • $fechaStr"
                             textSize = 12f
-                            setTextColor(ContextCompat.getColor(requireContext(), R.color.ps_text_secondary))
+                            setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
                         }
 
                         val tvMontoPago = TextView(requireContext()).apply {
                             text = "+ ${formatoMoneda.format(pago.montoPagado)}"
                             textSize = 13f
                             setTypeface(typeface, android.graphics.Typeface.BOLD)
-                            setTextColor(ContextCompat.getColor(requireContext(), R.color.ps_success_text))
+                            setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_green_dark))
                         }
 
                         fila.addView(tvInfoPago)

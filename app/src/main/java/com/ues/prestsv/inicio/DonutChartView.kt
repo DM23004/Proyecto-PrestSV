@@ -19,29 +19,33 @@ class DonutChartView @JvmOverloads constructor(
     private var porcentajeAlDia: Float = 0f
     private var porcentajeMora: Float = 0f
 
+    private val colorVerde = Color.parseColor("#22C55E")
+    private val colorRojo = Color.parseColor("#EF4444")
+    private val colorVacio = ContextCompat.getColor(context, R.color.card_stroke)
+
     private val paintAlDia = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 26f
-        color = Color.parseColor("#22C55E") // Verde
+        color = colorVerde
         strokeCap = Paint.Cap.ROUND
     }
 
     private val paintMora = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 26f
-        color = Color.parseColor("#EF4444") // Rojo
+        color = colorRojo
         strokeCap = Paint.Cap.ROUND
     }
 
     private val paintTextPercent = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.ps_text_primary)
+        color = ContextCompat.getColor(context, R.color.text_primary)
         textSize = 40f
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
 
     private val paintTextLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.ps_text_secondary)
+        color = ContextCompat.getColor(context, R.color.text_secondary)
         textSize = 24f
         textAlign = Paint.Align.CENTER
     }
@@ -57,6 +61,10 @@ class DonutChartView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
+        // Actualizar colores dinámicos en cada dibujado por si cambia el tema
+        paintTextPercent.color = ContextCompat.getColor(context, R.color.text_primary)
+        paintTextLabel.color = ContextCompat.getColor(context, R.color.text_secondary)
+
         val width = width.toFloat()
         val height = height.toFloat()
         val padding = 20f
@@ -68,13 +76,11 @@ class DonutChartView @JvmOverloads constructor(
 
         // --- SI NO HAY DATOS ---
         if (total == 0f) {
-            // Círculo gris suave
-            paintAlDia.color = ContextCompat.getColor(context, R.color.ps_stroke)
+            paintAlDia.color = colorVacio
             canvas.drawArc(rectF, 0f, 360f, false, paintAlDia)
-            paintAlDia.color = Color.parseColor("#22C55E") // Reset color
+            paintAlDia.color = colorVerde // Reset color
 
-            // Texto descriptivo central
-            canvas.drawText("0", centerX, centerY - 2f, paintTextPercent)
+            canvas.drawText("0%", centerX, centerY - 2f, paintTextPercent)
             canvas.drawText("Sin datos", centerX, centerY + 30f, paintTextLabel)
             return
         }

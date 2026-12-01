@@ -1,0 +1,49 @@
+type User @table {
+  uid: String! @unique
+  nombre: String!
+  email: String!
+  rol: String!
+  preferenciaTema: Boolean
+  notificacionesActivas: Boolean
+}
+
+type Cliente @table {
+  admin: User!
+  nombreCompleto: String!
+  dui: String!
+  telefono: String!
+  direccion: String
+  estadoGeneral: String!
+}
+
+type Prestamo @table {
+  admin: User!
+  cliente: Cliente!
+  montoPrestado: Float!
+  tasaInteres: Float!
+  montoTotal: Float!
+  saldoPendiente: Float!
+  plazoMeses: Int!
+  fechaInicio: Timestamp!
+  diaPagoMensual: Int!
+  estado: String!
+  cuotasPagadas: Int
+  cargoMoraFijo: Float
+}
+
+type Pago @table {
+  admin: User!
+  prestamo: Prestamo!
+  cliente: Cliente!
+  montoPagado: Float!
+  cargoMoraPagado: Float
+  tipoPago: String!
+  fechaPago: Timestamp!
+}
+
+type Auditoria @table {
+  admin: User!
+  prestamo: Prestamo!
+  fechaCambio: Timestamp!
+  descripcion: String!
+}

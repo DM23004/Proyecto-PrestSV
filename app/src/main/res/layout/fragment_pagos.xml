@@ -4,7 +4,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/ps_bg"
+    android:background="@color/background"
     android:fillViewport="true">
 
     <LinearLayout
@@ -18,7 +18,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/pagos_titulo"
-            android:textColor="@color/ps_text_primary"
+            android:textColor="@color/text_primary"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -27,10 +27,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardBackgroundColor="@color/ps_surface"
+            app:cardBackgroundColor="@color/surface"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="@color/ps_stroke"
+            app:strokeColor="@color/card_stroke"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -55,7 +55,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/pagos_subtitulo_registrar"
-                        android:textColor="@color/ps_text_primary"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -64,7 +64,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="▲"
-                        android:textColor="@color/ps_text_secondary"
+                        android:textColor="@color/text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -82,7 +82,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/pagos_lbl_seleccionar_cliente"
-                        android:textColor="@color/ps_text_secondary"
+                        android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
 
                     <com.google.android.material.textfield.TextInputLayout
@@ -95,7 +95,7 @@
                         app:boxCornerRadiusBottomStart="10dp"
                         app:boxCornerRadiusTopEnd="10dp"
                         app:boxCornerRadiusTopStart="10dp"
-                        app:boxStrokeColor="@color/ps_accent">
+                        app:boxStrokeColor="@color/primary">
 
                         <AutoCompleteTextView
                             android:id="@+id/actvClientePago"
@@ -114,7 +114,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="@string/pagos_info_credito_default"
-                        android:textColor="@color/ps_accent"
+                        android:textColor="@color/primary"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 
@@ -136,7 +136,7 @@
                             app:boxCornerRadiusBottomStart="10dp"
                             app:boxCornerRadiusTopEnd="10dp"
                             app:boxCornerRadiusTopStart="10dp"
-                            app:boxStrokeColor="@color/ps_accent"
+                            app:boxStrokeColor="@color/primary"
                             app:prefixText="$">
 
                             <com.google.android.material.textfield.TextInputEditText
@@ -159,7 +159,7 @@
                             app:boxCornerRadiusBottomStart="10dp"
                             app:boxCornerRadiusTopEnd="10dp"
                             app:boxCornerRadiusTopStart="10dp"
-                            app:boxStrokeColor="@color/ps_accent"
+                            app:boxStrokeColor="@color/primary"
                             app:prefixText="$">
 
                             <com.google.android.material.textfield.TextInputEditText
@@ -178,9 +178,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
                         android:layout_marginTop="14dp"
-                        android:backgroundTint="@color/ps_primary"
+                        android:backgroundTint="@color/primary"
                         android:text="@string/pagos_btn_procesar"
-                        android:textColor="@color/ps_on_primary"
+                        android:textColor="@color/white"
                         android:textStyle="bold" />
 
                 </LinearLayout>
@@ -201,7 +201,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/pagos_titulo_historial"
-                android:textColor="@color/ps_text_primary"
+                android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -213,7 +213,7 @@
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="6dp"
                 android:text="@string/pagos_filtro_recientes"
-                android:textColor="@color/ps_accent"
+                android:textColor="@color/primary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -223,10 +223,10 @@
             android:layout_width="match_parent"
             android:layout_height="46dp"
             android:layout_marginTop="10dp"
-            app:cardBackgroundColor="@color/ps_surface"
+            app:cardBackgroundColor="@color/surface"
             app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
-            app:strokeColor="@color/ps_stroke"
+            app:strokeColor="@color/card_stroke"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -241,7 +241,7 @@
                     android:layout_height="18dp"
                     android:contentDescription="Buscar"
                     android:src="@android:drawable/ic_menu_search"
-                    app:tint="@color/ps_text_secondary" />
+                    app:tint="@color/text_secondary" />
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/etBuscarHistorialPagos"
@@ -253,8 +253,8 @@
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:padding="0dp"
-                    android:textColor="@color/ps_text_primary"
-                    android:textColorHint="@color/ps_text_hint"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_disabled"
                     android:textSize="13sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -264,10 +264,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            app:cardBackgroundColor="@color/ps_surface"
+            app:cardBackgroundColor="@color/surface"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="@color/ps_stroke"
+            app:strokeColor="@color/card_stroke"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -289,7 +289,7 @@
                     android:gravity="center"
                     android:padding="24dp"
                     android:text="@string/pagos_empty_historial"
-                    android:textColor="@color/ps_text_hint"
+                    android:textColor="@color/text_disabled"
                     android:textSize="13sp"
                     android:visibility="gone" />
 
@@ -307,7 +307,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="Mostrando 0 - 0 de 0"
-                        android:textColor="@color/ps_text_secondary"
+                        android:textColor="@color/text_secondary"
                         android:textSize="11sp" />
 
                     <TextView
@@ -317,7 +317,7 @@
                         android:background="@drawable/bg_page_inactive"
                         android:gravity="center"
                         android:text="&lt;"
-                        android:textColor="@color/ps_text_secondary"
+                        android:textColor="@color/text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -329,7 +329,7 @@
                         android:background="@drawable/bg_page_active"
                         android:gravity="center"
                         android:text="1"
-                        android:textColor="@color/ps_on_primary"
+                        android:textColor="@color/white"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -341,7 +341,7 @@
                         android:background="@drawable/bg_page_inactive"
                         android:gravity="center"
                         android:text="&gt;"
-                        android:textColor="@color/ps_text_secondary"
+                        android:textColor="@color/text_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -354,7 +354,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
             android:text="@string/pagos_titulo_exportar"
-            android:textColor="@color/ps_text_primary"
+            android:textColor="@color/text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -373,11 +373,11 @@
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:text="@string/pagos_btn_exportar_excel"
-                android:textColor="@color/ps_accent"
+                android:textColor="@color/primary"
                 android:textSize="13sp"
                 android:textStyle="bold"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/ps_accent_stroke" />
+                app:strokeColor="@color/secondary" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnExportarPdf"
@@ -387,11 +387,11 @@
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:text="@string/pagos_btn_exportar_pdf"
-                android:textColor="@color/ps_danger"
+                android:textColor="@color/error_text"
                 android:textSize="13sp"
                 android:textStyle="bold"
                 app:cornerRadius="10dp"
-                app:strokeColor="@color/ps_danger_stroke" />
+                app:strokeColor="@color/error_text" />
         </LinearLayout>
 
     </LinearLayout>

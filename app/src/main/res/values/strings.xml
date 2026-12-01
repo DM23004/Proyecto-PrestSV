@@ -1,0 +1,89 @@
+<resources>
+    <string name="app_name">PrestSV</string>
+    <string name="title_activity_dashboard">DashboardActivity</string>
+
+    <!-- Diálogo Crear Cliente -->
+    <string name="titulo_nuevo_cliente">Nuevo Cliente</string>
+    <string name="subtitulo_nuevo_cliente">Ingresa los datos del cliente para registrarlo</string>
+    <string name="nombre_completo">Nombre Completo</string>
+    <string name="dui">DUI</string>
+    <string name="telefono">Teléfono</string>
+    <string name="estado_inicial">Estado inicial</string>
+    <string name="selecciona_pais">Selecciona un país</string>
+    <string name="cancelar">Cancelar</string>
+    <string name="guardar">Guardar</string>
+
+    <!-- Diálogo Editar Cliente -->
+    <string name="titulo_editar_cliente">Editar Cliente</string>
+    <string name="subtitulo_editar_cliente">Modifica los datos del cliente o inhabilítalo del sistema</string>
+    <string name="direccion">Dirección</string>
+    <string name="guardar_cambios">Guardar Cambios</string>
+    <string name="inactivar_cliente">Inactivar</string>
+
+    <!-- Confirmación de Inactivación -->
+    <string name="confirmar_inactivacion_titulo">¿Inactivar cliente?</string>
+    <string name="confirmar_inactivacion_mensaje">¿Estás seguro de que deseas cambiar el estado de este cliente a Inactivo? Dejará de aparecer en la vista principal.</string>
+    <string name="cliente_inactivado_exito">Cliente inactivado correctamente</string>
+    <string name="cliente_actualizado_exito">Cliente actualizado exitosamente</string>
+
+    <string name="cuota_por_mes">%1$s / mes</string>
+    <string name="error_sesion_no_activa">Sesión no activa</string>
+    <string name="error_cargar_clientes">Error al cargar clientes</string>
+    <string name="error_sesion_admin">Error de sesión con el administrador</string>
+    <string name="error_seleccionar_cliente">Selecciona un cliente</string>
+    <string name="error_monto_invalido">Ingresa un monto válido</string>
+    <string name="error_plazo_invalido">Ingresa el plazo en meses</string>
+    <string name="error_dia_pago_invalido">Día entre 1 y 31</string>
+    <string name="prestamo_registrado_exito">Préstamo registrado exitosamente</string>
+    <string name="error_al_registrar">Error al registrar</string>
+
+    <!-- Errores de Préstamos -->
+    <string name="error_no_usuario_autenticado">No hay usuario autenticado</string>
+    <string name="error_usuario_no_registrado">Usuario no registrado en la base de datos</string>
+    <string name="error_cargar_prestamos">Error al cargar préstamos</string>
+
+    <!-- Paginación y Filtros de Préstamos -->
+    <string name="cuota_info">Cuota %1$d de %2$d</string>
+    <string name="mostrando_paginacion">Mostrando %1$d - %2$d de %3$d</string>
+    <string name="filtro_todos">Todos</string>
+    <string name="filtro_al_dia">Al día</string>
+    <string name="filtro_en_mora">En mora</string>
+    <string name="filtro_finalizado">Finalizado</string>
+
+    <!-- Recursos para Préstamos -->
+    <string name="sin_clientes_activos">No hay clientes activos elegibles (sin moras pendientes)</string>
+    <string name="formato_cliente_dui">%1$s - %2$s</string>
+
+    <!-- Detalle de Préstamo -->
+    <string name="detalle_prestamo_titulo">Detalle del préstamo</string>
+    <string name="detalle_prestamo_subtitulo">Información completa del préstamo</string>
+    <string name="detalle_prestamo_codigo">Código del préstamo</string>
+    <string name="detalle_prestamo_libro">Libro</string>
+    <string name="detalle_prestamo_usuario">Usuario</string>
+    <string name="detalle_prestamo_fecha_inicio">Fecha de préstamo</string>
+    <string name="detalle_prestamo_fecha_devolucion">Fecha de devolución</string>
+    <string name="detalle_prestamo_estado">Estado del préstamo</string>
+    <string name="detalle_prestamo_cerrar">Cerrar</string>
+
+    <!-- Módulo de Pagos y Reportes -->
+    <string name="pagos_titulo">Pagos y Reportes</string>
+    <string name="pagos_subtitulo_registrar">Registrar Ingreso</string>
+    <string name="pagos_lbl_seleccionar_cliente">Seleccionar Cliente (Préstamo Activo)</string>
+    <string name="pagos_hint_buscar_cliente">Buscar por DUI o nombre...</string>
+    <string name="pagos_info_credito_default">Selecciona un cliente para autocompletar su cuota</string>
+    <string name="pagos_hint_monto">Monto Cuota</string>
+    <string name="pagos_hint_mora">Mora (Opcional)</string>
+    <string name="pagos_mora_default">0.00</string>
+    <string name="pagos_btn_procesar">Procesar Pago</string>
+    <string name="pagos_titulo_historial">Historial de Pagos</string>
+    <string name="pagos_filtro_recientes">Más recientes ⇅</string>
+    <string name="pagos_filtro_antiguos">Más antiguos ⇅</string>
+    <string name="pagos_empty_historial">Aún no se han procesado pagos.</string>
+    <string name="pagos_titulo_exportar">Exportar Reportes</string>
+    <string name="pagos_btn_exportar_excel">Exportar Excel</string>
+    <string name="pagos_btn_exportar_pdf">Exportar PDF</string>
+    <string name="pagos_exito">Pago procesado exitosamente</string>
+    <string name="pagos_error_cliente">Selecciona un cliente con préstamo activo</string>
+    <string name="pagos_error_monto">Ingresa un monto válido</string>
+
+</resources>

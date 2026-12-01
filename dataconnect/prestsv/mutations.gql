@@ -1,0 +1,172 @@
+# ============================================================
+# 1. Crear usuario en la base de datos
+# ============================================================
+mutation CreateUser(
+  $uid: String!
+  $nombre: String!
+  $email: String!
+  $rol: String!
+  $preferenciaTema: Boolean = false
+  $notificacionesActivas: Boolean = true
+) @auth(level: USER) {
+  user_insert(
+    data: {
+      uid: $uid
+      nombre: $nombre
+      email: $email
+      rol: $rol
+      preferenciaTema: $preferenciaTema
+      notificacionesActivas: $notificacionesActivas
+    }
+  )
+}
+
+# ============================================================
+# 2. Crear cliente
+# ============================================================
+mutation CreateCliente(
+  $adminId: UUID!
+  $nombreCompleto: String!
+  $dui: String!
+  $telefono: String!
+  $direccion: String
+  $estadoGeneral: String!
+) @auth(level: USER) {
+  cliente_insert(
+    data: {
+      adminId: $adminId
+      nombreCompleto: $nombreCompleto
+      dui: $dui
+      telefono: $telefono
+      direccion: $direccion
+      estadoGeneral: $estadoGeneral
+    }
+  )
+}
+
+# ============================================================
+# 3. Actualizar cliente completo
+# ============================================================
+mutation UpdateCliente(
+  $id: UUID!
+  $nombreCompleto: String!
+  $dui: String!
+  $telefono: String!
+  $direccion: String
+  $estadoGeneral: String!
+) @auth(level: USER) {
+  cliente_update(
+    id: $id
+    data: {
+      nombreCompleto: $nombreCompleto
+      dui: $dui
+      telefono: $telefono
+      direccion: $direccion
+      estadoGeneral: $estadoGeneral
+    }
+  )
+}
+
+# ============================================================
+# 4. Registrar préstamo
+# ============================================================
+mutation CreatePrestamo(
+  $adminId: UUID!
+  $clienteId: UUID!
+  $montoPrestado: Float!
+  $tasaInteres: Float!
+  $montoTotal: Float!
+  $saldoPendiente: Float!
+  $plazoMeses: Int!
+  $fechaInicio: Timestamp!
+  $diaPagoMensual: Int!
+  $estado: String!
+  $cuotasPagadas: Int = 0
+  $cargoMoraFijo: Float = 0.0
+) @auth(level: USER) {
+  prestamo_insert(
+    data: {
+      adminId: $adminId
+      clienteId: $clienteId
+      montoPrestado: $montoPrestado
+      tasaInteres: $tasaInteres
+      montoTotal: $montoTotal
+      saldoPendiente: $saldoPendiente
+      plazoMeses: $plazoMeses
+      fechaInicio: $fechaInicio
+      diaPagoMensual: $diaPagoMensual
+      estado: $estado
+      cuotasPagadas: $cuotasPagadas
+      cargoMoraFijo: $cargoMoraFijo
+    }
+  )
+}
+
+# ============================================================
+# 5. Registrar pago
+# ============================================================
+mutation RegistrarPago(
+  $adminId: UUID!
+  $prestamoId: UUID!
+  $clienteId: UUID!
+  $montoPagado: Float!
+  $cargoMoraPagado: Float = 0.0
+  $tipoPago: String!
+  $fechaPago: Timestamp!
+) @auth(level: USER) {
+  pago_insert(
+    data: {
+      adminId: $adminId
+      prestamoId: $prestamoId
+      clienteId: $clienteId
+      montoPagado: $montoPagado
+      cargoMoraPagado: $cargoMoraPagado
+      tipoPago: $tipoPago
+      fechaPago: $fechaPago
+    }
+  )
+}
+
+# ============================================================
+# 6. Actualizar saldo después de un pago
+# ============================================================
+mutation ActualizarSaldoPrestamo(
+  $id: UUID!
+  $saldoPendiente: Float!
+  $cuotasPagadas: Int!
+  $estado: String!
+) @auth(level: USER) {
+  prestamo_update(
+    id: $id
+    data: {
+      saldoPendiente: $saldoPendiente
+      cuotasPagadas: $cuotasPagadas
+      estado: $estado
+    }
+  )
+}
+
+# ============================================================
+# 7. Actualizar únicamente el estado general del cliente
+# ============================================================
+mutation UpdateEstadoCliente(
+  $id: UUID!
+  $estadoGeneral: String!
+) @auth(level: USER) {
+  cliente_update(
+    id: $id
+    data: {
+      estadoGeneral: $estadoGeneral
+    }
+  )
+}
+
+# ============================================================
+# 8. Actualizar el nombre del usuario autenticado
+# ============================================================
+mutation UpdateMiNombre($nombre: String!) @auth(level: USER) {
+  user_update(
+    first: { where: { uid: { eq_expr: "auth.uid" } } }
+    data: { nombre: $nombre }
+  )
+}

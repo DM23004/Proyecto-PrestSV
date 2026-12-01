@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true"
-    android:background="@color/ps_bg">
+    android:background="@color/background">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -22,8 +22,9 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_centerVertical="true"
                 android:text="PrestSV"
-                android:textColor="@color/ps_text_primary"
+                android:textColor="@color/text_primary"
                 android:textSize="22sp"
                 android:textStyle="bold"/>
 
@@ -32,11 +33,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_alignParentEnd="true"
-                android:background="@color/ps_info_bg"
+                android:layout_centerVertical="true"
+                android:background="@drawable/bg_chip"
+                android:backgroundTint="@color/badge_role_bg"
                 android:paddingHorizontal="12dp"
-                android:paddingVertical="4dp"
+                android:paddingVertical="6dp"
                 android:text="Cargando..."
-                android:textColor="@color/ps_info_text"
+                android:textColor="@color/badge_role_text"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </RelativeLayout>
@@ -46,10 +49,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="@color/ps_primary"
+            app:cardBackgroundColor="@color/hero_card_bg"
             app:cardCornerRadius="16dp"
-            app:cardElevation="2dp"
-            app:strokeWidth="0dp">
+            app:cardElevation="0dp"
+            app:strokeColor="@color/card_stroke"
+            app:strokeWidth="1dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -62,7 +66,8 @@
                     android:layout_height="wrap_content"
                     android:text="Ingresos del Mes"
                     android:textColor="#93C5FD"
-                    android:textSize="14sp"/>
+                    android:textSize="14sp"
+                    android:textStyle="bold"/>
 
                 <RelativeLayout
                     android:layout_width="match_parent"
@@ -73,8 +78,9 @@
                         android:id="@+id/tvIngresosMes"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_centerVertical="true"
                         android:text="$0.00"
-                        android:textColor="@color/ps_on_primary"
+                        android:textColor="#FFFFFF"
                         android:textSize="28sp"
                         android:textStyle="bold"/>
 
@@ -84,11 +90,12 @@
                         android:layout_height="wrap_content"
                         android:layout_alignParentEnd="true"
                         android:layout_centerVertical="true"
-                        android:background="#94A3B8"
+                        android:background="@drawable/bg_chip"
+                        android:backgroundTint="#33FFFFFF"
                         android:paddingHorizontal="10dp"
-                        android:paddingVertical="4dp"
+                        android:paddingVertical="5dp"
                         android:text="Sin datos previos"
-                        android:textColor="@color/ps_on_primary"
+                        android:textColor="#F8FAFC"
                         android:textSize="11sp"
                         android:textStyle="bold"/>
                 </RelativeLayout>
@@ -100,10 +107,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="24dp"
-            app:cardBackgroundColor="@color/ps_surface"
+            app:cardBackgroundColor="@color/surface"
             app:cardCornerRadius="16dp"
-            app:cardElevation="1dp"
-            app:strokeColor="@color/ps_stroke"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/card_stroke"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -116,7 +123,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Estado de Cartera"
-                    android:textColor="@color/ps_text_primary"
+                    android:textColor="@color/text_primary"
                     android:textSize="16sp"
                     android:textStyle="bold"/>
 
@@ -138,7 +145,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="● --% Al día"
-                            android:textColor="@color/ps_success_text"
+                            android:textColor="@color/success_text"
                             android:textSize="14sp"
                             android:textStyle="bold"/>
 
@@ -148,7 +155,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:text="● --% En Mora"
-                            android:textColor="@color/ps_danger"
+                            android:textColor="@color/error_text"
                             android:textSize="14sp"
                             android:textStyle="bold"/>
                     </LinearLayout>
@@ -166,10 +173,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="24dp"
-            app:cardBackgroundColor="@color/ps_surface"
+            app:cardBackgroundColor="@color/surface"
             app:cardCornerRadius="16dp"
-            app:cardElevation="1dp"
-            app:strokeColor="@color/ps_stroke"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/card_stroke"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -190,7 +197,7 @@
                         android:layout_height="wrap_content"
                         android:layout_centerVertical="true"
                         android:text="Préstamos Recientes"
-                        android:textColor="@color/ps_text_primary"
+                        android:textColor="@color/text_primary"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -201,24 +208,24 @@
                         android:layout_height="34dp"
                         android:layout_alignParentEnd="true"
                         android:layout_centerVertical="true"
-                        android:backgroundTint="@color/ps_bg"
+                        android:backgroundTint="@color/background"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:paddingHorizontal="10dp"
                         android:paddingVertical="0dp"
                         android:text="Más recientes ⇅"
-                        android:textColor="@color/ps_accent"
+                        android:textColor="@color/primary"
                         android:textSize="12sp"
                         android:textStyle="bold"
                         app:cornerRadius="8dp"
-                        app:strokeColor="@color/ps_stroke_strong"
+                        app:strokeColor="@color/card_stroke"
                         app:strokeWidth="1dp" />
                 </RelativeLayout>
 
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="@color/ps_surface_alt" />
+                    android:background="@color/card_stroke" />
 
                 <!-- Lista de Préstamos Recientes -->
                 <androidx.recyclerview.widget.RecyclerView
@@ -241,7 +248,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Sin préstamos registrados"
-                        android:textColor="@color/ps_text_primary"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -250,7 +257,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="Los nuevos créditos contratados aparecerán en esta lista."
-                        android:textColor="@color/ps_text_secondary"
+                        android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -258,14 +265,15 @@
                     android:id="@+id/dividerFooter"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="@color/ps_surface_alt" />
+                    android:background="@color/card_stroke" />
 
-                <!-- Footer de Paginación -->
+                <!-- Footer de Paginación con 3 Botones de Página -->
                 <RelativeLayout
                     android:id="@+id/layoutPaginacion"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:padding="16dp">
+                    android:paddingHorizontal="16dp"
+                    android:paddingVertical="12dp">
 
                     <TextView
                         android:id="@+id/tvRangoPaginacion"
@@ -273,57 +281,90 @@
                         android:layout_height="wrap_content"
                         android:layout_centerVertical="true"
                         android:text="Mostrando 0 - 0 de 0"
-                        android:textColor="@color/ps_text_secondary"
+                        android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
 
                     <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_alignParentEnd="true"
+                        android:layout_centerVertical="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnPaginaAnterior"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:insetLeft="0dp"
-                            android:insetTop="0dp"
-                            android:insetRight="0dp"
-                            android:insetBottom="0dp"
-                            android:padding="0dp"
-                            android:text="&lt;"
-                            android:textColor="@color/ps_accent"
-                            app:cornerRadius="8dp"
-                            app:strokeColor="@color/ps_stroke_strong" />
-
+                        <!-- Botón Anterior (<) -->
                         <TextView
-                            android:id="@+id/tvPaginaActual"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:layout_marginHorizontal="6dp"
-                            android:background="@color/ps_primary"
+                            android:id="@+id/btnPaginaAnterior"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:background="@drawable/bg_page_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
                             android:gravity="center"
-                            android:text="1"
-                            android:textColor="@color/ps_on_primary"
+                            android:text="&lt;"
+                            android:textColor="@color/text_secondary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
 
-                        <com.google.android.material.button.MaterialButton
+                        <!-- Botón Página 1 (Activo por defecto: Azulado) -->
+                        <TextView
+                            android:id="@+id/tvPaginaActual"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_page_active"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="1"
+                            android:textColor="@color/on_primary_text"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <!-- Botón Página 2 (Inactivo: Blanco en claro / Surface en oscuro) -->
+                        <TextView
+                            android:id="@+id/btnPagina2"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_page_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="2"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <!-- Botón Página 3 (Inactivo: Blanco en claro / Surface en oscuro) -->
+                        <TextView
+                            android:id="@+id/btnPagina3"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_page_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="3"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <!-- Botón Siguiente (>) -->
+                        <TextView
                             android:id="@+id/btnPaginaSiguiente"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:insetLeft="0dp"
-                            android:insetTop="0dp"
-                            android:insetRight="0dp"
-                            android:insetBottom="0dp"
-                            android:padding="0dp"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_page_inactive"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
                             android:text="&gt;"
-                            android:textColor="@color/ps_accent"
-                            app:cornerRadius="8dp"
-                            app:strokeColor="@color/ps_stroke_strong" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
                     </LinearLayout>
                 </RelativeLayout>
 

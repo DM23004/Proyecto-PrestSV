@@ -1,0 +1,130 @@
+# ============================================================
+# 1. Obtener el usuario mediante el UID de Firebase
+# ============================================================
+query GetUserByUid($uid: String!) @auth(level: USER) {
+  users(where: { uid: { eq: $uid } }) {
+    id
+    uid
+    nombre
+    email
+    rol
+    preferenciaTema
+    notificacionesActivas
+  }
+}
+
+# ============================================================
+# 2. Obtener todos los clientes del administrador
+# ============================================================
+query GetClientesByAdmin($adminId: UUID!) @auth(level: USER) {
+  clientes(
+    where: {
+      adminId: {
+        eq: $adminId
+      }
+    }
+  ) {
+    id
+    nombreCompleto
+    dui
+    telefono
+    direccion
+    estadoGeneral
+  }
+}
+
+# ============================================================
+# 3. Obtener préstamos del administrador
+# ============================================================
+query GetPrestamosDashboard($adminId: UUID!) @auth(level: USER) {
+  prestamos(
+    where: {
+      adminId: {
+        eq: $adminId
+      }
+    }
+  ) {
+    id
+    montoPrestado
+    tasaInteres
+    montoTotal
+    saldoPendiente
+    plazoMeses
+    fechaInicio
+    diaPagoMensual
+    estado
+    cuotasPagadas
+    cargoMoraFijo
+
+    cliente {
+      id
+      nombreCompleto
+      dui
+      telefono
+    }
+  }
+}
+
+# ============================================================
+# 4. Obtener información de un cliente
+# ============================================================
+query GetClienteById($clienteId: UUID!) @auth(level: USER) {
+  clientes(
+    where: {
+      id: {
+        eq: $clienteId
+      }
+    }
+  ) {
+    id
+    nombreCompleto
+    dui
+    telefono
+    direccion
+    estadoGeneral
+  }
+}
+
+# ============================================================
+# 5. Obtener préstamos de un cliente
+# ============================================================
+query GetPrestamosByCliente($clienteId: UUID!) @auth(level: USER) {
+  prestamos(
+    where: {
+      clienteId: {
+        eq: $clienteId
+      }
+    }
+  ) {
+    id
+    montoPrestado
+    tasaInteres
+    montoTotal
+    saldoPendiente
+    plazoMeses
+    fechaInicio
+    diaPagoMensual
+    estado
+    cuotasPagadas
+    cargoMoraFijo
+  }
+}
+
+# ============================================================
+# 6. Obtener historial de pagos de un préstamo
+# ============================================================
+query GetHistorialPagos($prestamoId: UUID!) @auth(level: USER) {
+  pagos(
+    where: {
+      prestamoId: {
+        eq: $prestamoId
+      }
+    }
+  ) {
+    id
+    montoPagado
+    cargoMoraPagado
+    tipoPago
+    fechaPago
+  }
+}

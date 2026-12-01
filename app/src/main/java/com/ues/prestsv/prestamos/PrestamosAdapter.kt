@@ -43,15 +43,15 @@ class PrestamosAdapter(
             when (prestamo.estado.lowercase(Locale.ROOT)) {
                 "en mora" -> {
                     tvBadge.setBackgroundResource(R.drawable.bg_status_en_mora)
-                    tvBadge.setTextColor(ContextCompat.getColor(itemView.context, R.color.ps_danger_text))
+                    tvBadge.setTextColor(ContextCompat.getColor(itemView.context, android.R.color.holo_red_dark))
                 }
                 "finalizado" -> {
                     tvBadge.setBackgroundResource(R.drawable.bg_status_inactivo)
-                    tvBadge.setTextColor(ContextCompat.getColor(itemView.context, R.color.ps_text_secondary))
+                    tvBadge.setTextColor(ContextCompat.getColor(itemView.context, android.R.color.darker_gray))
                 }
                 else -> {
                     tvBadge.setBackgroundResource(R.drawable.bg_status_al_dia)
-                    tvBadge.setTextColor(ContextCompat.getColor(itemView.context, R.color.ps_success_text))
+                    tvBadge.setTextColor(ContextCompat.getColor(itemView.context, android.R.color.holo_green_dark))
                 }
             }
 

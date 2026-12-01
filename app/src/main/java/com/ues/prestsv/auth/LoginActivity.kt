@@ -33,19 +33,6 @@ class LoginActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        // Respetar barra de estado, barra de navegación y teclado
-        val rootLogin = findViewById<android.view.View>(R.id.main)
-        val pl = rootLogin.paddingLeft; val pt = rootLogin.paddingTop
-        val pr = rootLogin.paddingRight; val pb = rootLogin.paddingBottom
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootLogin) { v, insets ->
-            val b = insets.getInsets(
-                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
-                    androidx.core.view.WindowInsetsCompat.Type.ime()
-            )
-            v.setPadding(pl + b.left, pt + b.top, pr + b.right, pb + b.bottom)
-            insets
-        }
-
         auth = FirebaseAuth.getInstance()
 
         // =====================================================

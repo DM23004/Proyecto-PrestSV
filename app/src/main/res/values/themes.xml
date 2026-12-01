@@ -1,19 +1,33 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Sin ActionBar en claro y oscuro: cada pantalla dibuja su propio encabezado -->
-    <style name="Theme.PrestSV" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/ps_primary</item>
-        <item name="colorPrimaryVariant">@color/ps_primary</item>
-        <item name="colorOnPrimary">@color/ps_on_primary</item>
-        <item name="colorSecondary">@color/ps_accent</item>
-        <item name="colorSecondaryVariant">@color/ps_accent</item>
-        <item name="colorOnSecondary">@color/white</item>
-        <item name="android:colorBackground">@color/ps_bg</item>
-        <item name="colorSurface">@color/ps_surface</item>
-        <item name="colorOnBackground">@color/ps_text_primary</item>
-        <item name="colorOnSurface">@color/ps_text_primary</item>
-        <item name="colorError">@color/ps_danger</item>
-        <item name="android:windowBackground">@color/ps_bg</item>
-        <item name="android:statusBarColor">@color/ps_bg</item>
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.PrestSV" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorPrimaryVariant">@color/primary_variant</item>
+        <item name="colorSecondary">@color/secondary</item>
+
+        <item name="android:windowBackground">@color/background</item>
+        <item name="colorSurface">@color/surface</item>
+
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+
+        <item name="android:statusBarColor">@color/background</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/surface</item>
+        <item name="android:windowLightNavigationBar">true</item>
+
+        <item name="materialCardViewStyle">@style/Widget.PrestSV.CardView</item>
+    </style>
+
+    <style name="Widget.PrestSV.CardView" parent="Widget.Material3.CardView.Elevated">
+        <item name="cardBackgroundColor">@color/surface</item>
+        <item name="strokeColor">@color/card_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">16dp</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.PrestSV.BottomNavIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/badge_role_bg</item>
     </style>
 </resources>

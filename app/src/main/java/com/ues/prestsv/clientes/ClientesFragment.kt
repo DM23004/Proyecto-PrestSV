@@ -32,6 +32,7 @@ class ClientesFragment : Fragment() {
     private lateinit var tvMostrando: TextView
     private lateinit var tvPagina1: TextView
     private lateinit var tvPagina2: TextView
+    private lateinit var tvPagina3: TextView
     private lateinit var btnAnterior: TextView
     private lateinit var btnSiguiente: TextView
     private lateinit var fabAgregar: FloatingActionButton
@@ -77,7 +78,6 @@ class ClientesFragment : Fragment() {
     }
 
     private fun escucharResultadosDialogos() {
-        // Escuchar cuando se crea un cliente
         parentFragmentManager.setFragmentResultListener(
             CrearClienteDialogFragment.REQUEST_KEY,
             viewLifecycleOwner
@@ -88,7 +88,6 @@ class ClientesFragment : Fragment() {
             }
         }
 
-        // Escuchar cuando se edita o inactiva un cliente
         parentFragmentManager.setFragmentResultListener(
             EditarClienteDialogFragment.REQUEST_KEY,
             viewLifecycleOwner
@@ -106,8 +105,8 @@ class ClientesFragment : Fragment() {
 
         Snackbar.make(vistaRaiz, mensaje, Snackbar.LENGTH_LONG)
             .setAnchorView(fabAgregar)
-            .setBackgroundTint(ContextCompat.getColor(requireContext(), R.color.black))
-            .setTextColor(ContextCompat.getColor(requireContext(), android.R.color.white))
+            .setBackgroundTint(ContextCompat.getColor(requireContext(), R.color.primary))
+            .setTextColor(ContextCompat.getColor(requireContext(), R.color.on_primary_text))
             .show()
     }
 
@@ -118,6 +117,7 @@ class ClientesFragment : Fragment() {
         tvMostrando = view.findViewById(R.id.tvMostrando)
         tvPagina1 = view.findViewById(R.id.tvPagina1)
         tvPagina2 = view.findViewById(R.id.tvPagina2)
+        tvPagina3 = view.findViewById(R.id.tvPagina3)
         btnAnterior = view.findViewById(R.id.btnAnterior)
         btnSiguiente = view.findViewById(R.id.btnSiguiente)
         fabAgregar = view.findViewById(R.id.fabAgregar)
@@ -202,18 +202,15 @@ class ClientesFragment : Fragment() {
             }
         }
 
-        tvPagina1.setOnClickListener {
-            if (paginaActual != 1) {
-                paginaActual = 1
-                mostrarPagina()
-            }
-        }
-
-        tvPagina2.setOnClickListener {
-            val totalPaginas = calcularTotalPaginas()
-            if (totalPaginas >= 2 && paginaActual != 2) {
-                paginaActual = 2
-                mostrarPagina()
+        val botonesPagina = listOf(tvPagina1, tvPagina2, tvPagina3)
+        botonesPagina.forEach { boton ->
+            boton.setOnClickListener {
+                val paginaDestino = boton.text.toString().toIntOrNull() ?: return@setOnClickListener
+                val totalPaginas = calcularTotalPaginas()
+                if (paginaDestino in 1..totalPaginas && paginaDestino != paginaActual) {
+                    paginaActual = paginaDestino
+                    mostrarPagina()
+                }
             }
         }
     }
@@ -293,23 +290,46 @@ class ClientesFragment : Fragment() {
             "Mostrando ${inicio + 1} - $fin de ${clientesFiltrados.size}"
         }
 
-        btnAnterior.alpha = if (paginaActual > 1) 1f else 0.4f
-        btnSiguiente.alpha = if (paginaActual < totalPaginas) 1f else 0.4f
+        val paginaInicio = when {
+            totalPaginas <= 3 -> 1
+            paginaActual <= 2 -> 1
+            paginaActual >= totalPaginas - 1 -> totalPaginas - 2
+            else -> paginaActual - 1
+        }
 
-        tvPagina2.visibility = if (totalPaginas >= 2) View.VISIBLE else View.GONE
+        val botones = listOf(tvPagina1, tvPagina2, tvPagina3)
+        botones.forEachIndexed { index, textView ->
+            val numeroPagina = paginaInicio + index
+            textView.text = numeroPagina.toString()
 
-        actualizarEstiloBotonPagina(tvPagina1, paginaActual == 1)
-        actualizarEstiloBotonPagina(tvPagina2, paginaActual == 2)
+            val esActiva = (numeroPagina == paginaActual)
+            val existePagina = (numeroPagina <= totalPaginas) && clientesFiltrados.isNotEmpty()
+
+            actualizarEstiloBotonPagina(textView, esActiva, existePagina)
+        }
+
+        val puedeAnterior = paginaActual > 1
+        val puedeSiguiente = paginaActual < totalPaginas
+
+        btnAnterior.isEnabled = puedeAnterior
+        btnAnterior.alpha = if (puedeAnterior) 1.0f else 0.45f
+
+        btnSiguiente.isEnabled = puedeSiguiente
+        btnSiguiente.alpha = if (puedeSiguiente) 1.0f else 0.45f
     }
 
-    private fun actualizarEstiloBotonPagina(textView: TextView, esActivo: Boolean) {
+    private fun actualizarEstiloBotonPagina(textView: TextView, esActivo: Boolean, habilitado: Boolean) {
         val context = requireContext()
         if (esActivo) {
             textView.setBackgroundResource(R.drawable.bg_page_active)
-            textView.setTextColor(ContextCompat.getColor(context, R.color.ps_on_primary))
+            textView.setTextColor(ContextCompat.getColor(context, R.color.on_primary_text))
+            textView.alpha = 1.0f
+            textView.isEnabled = true
         } else {
             textView.setBackgroundResource(R.drawable.bg_page_inactive)
-            textView.setTextColor(ContextCompat.getColor(context, R.color.ps_text_primary))
+            textView.setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            textView.alpha = if (habilitado) 1.0f else 0.45f
+            textView.isEnabled = habilitado
         }
     }
 

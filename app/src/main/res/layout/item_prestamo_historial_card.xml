@@ -5,10 +5,10 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="12dp"
-    app:cardBackgroundColor="@color/ps_bg"
+    app:cardBackgroundColor="@color/ps_chip"
     app:cardCornerRadius="12dp"
     app:cardElevation="0dp"
-    app:strokeColor="@color/ps_stroke"
+    app:strokeColor="@color/card_stroke"
     app:strokeWidth="1dp">
 
     <LinearLayout
@@ -45,7 +45,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Préstamo #1"
-                        android:textColor="@color/ps_text_primary"
+                        android:textColor="@color/text_primary"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
@@ -58,7 +58,7 @@
                         android:paddingHorizontal="8dp"
                         android:paddingVertical="3dp"
                         android:text="Finalizado"
-                        android:textColor="@color/ps_accent"
+                        android:textColor="@color/badge_role_text"
                         android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -69,7 +69,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="Monto: $110.00 • 6 cuotas completadas"
-                    android:textColor="@color/ps_text_secondary"
+                    android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -81,7 +81,7 @@
                 android:paddingStart="8dp"
                 android:paddingEnd="4dp"
                 android:text="▼"
-                android:textColor="@color/ps_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -100,7 +100,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
                 android:layout_marginBottom="10dp"
-                android:background="@color/ps_stroke" />
+                android:background="@color/card_stroke" />
 
             <!-- Lista Dinámica de Cuotas de este Préstamo -->
             <LinearLayout
@@ -125,11 +125,11 @@
                     android:layout_weight="1"
                     android:padding="0dp"
                     android:text="Excel Préstamo"
-                    android:textColor="@color/ps_accent"
+                    android:textColor="@color/primary"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     app:cornerRadius="8dp"
-                    app:strokeColor="@color/ps_accent_stroke" />
+                    app:strokeColor="@color/secondary" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnExportarPrestamoPdf"
@@ -140,11 +140,11 @@
                     android:layout_weight="1"
                     android:padding="0dp"
                     android:text="PDF Préstamo"
-                    android:textColor="@color/ps_danger"
+                    android:textColor="@color/error_text"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     app:cornerRadius="8dp"
-                    app:strokeColor="@color/ps_danger_stroke" />
+                    app:strokeColor="@color/error_text" />
             </LinearLayout>
 
         </LinearLayout>

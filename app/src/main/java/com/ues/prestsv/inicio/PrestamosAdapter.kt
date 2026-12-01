@@ -1,7 +1,6 @@
 package com.ues.prestsv.inicio
 
-import androidx.core.content.ContextCompat
-import com.ues.prestsv.R
+import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
@@ -33,12 +32,12 @@ class PrestamosAdapter(
 
             if (item.enMora) {
                 tvEstadoBadge.text = "En Mora"
-                tvEstadoBadge.setTextColor(ContextCompat.getColor(root.context, R.color.ps_danger_text))
-                tvEstadoBadge.setBackgroundColor(ContextCompat.getColor(root.context, R.color.ps_danger_bg))
+                tvEstadoBadge.setTextColor(Color.parseColor("#991B1B"))
+                tvEstadoBadge.setBackgroundColor(Color.parseColor("#FEE2E2"))
             } else {
                 tvEstadoBadge.text = "Al día"
-                tvEstadoBadge.setTextColor(ContextCompat.getColor(root.context, R.color.ps_success_text))
-                tvEstadoBadge.setBackgroundColor(ContextCompat.getColor(root.context, R.color.ps_success_bg))
+                tvEstadoBadge.setTextColor(Color.parseColor("#166534"))
+                tvEstadoBadge.setBackgroundColor(Color.parseColor("#DCFCE7"))
             }
         }
     }

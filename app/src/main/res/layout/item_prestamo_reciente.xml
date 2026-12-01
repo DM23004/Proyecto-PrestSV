@@ -22,7 +22,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Nombre Cliente"
-                android:textColor="@color/ps_text_primary"
+                android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -32,7 +32,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:text="Fecha"
-                android:textColor="@color/ps_text_secondary"
+                android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -50,7 +50,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="$0.00"
-                android:textColor="@color/ps_accent"
+                android:textColor="@color/primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -59,11 +59,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:background="@color/ps_success_bg"
+                android:background="@color/success_bg"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
                 android:text="Al día"
-                android:textColor="@color/ps_success_text"
+                android:textColor="@color/success_text"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -72,5 +72,5 @@
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="@color/ps_surface_alt" />
+        android:background="@color/card_stroke" />
 </LinearLayout>
