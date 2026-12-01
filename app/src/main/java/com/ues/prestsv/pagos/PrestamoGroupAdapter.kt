@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.button.MaterialButton
 import com.ues.prestsv.R
@@ -52,6 +53,20 @@ class PrestamoGroupAdapter(
         holder.tvTitulo.text = grupo.tituloPrestamo
         holder.tvSubtitulo.text = "Monto: ${formatoMoneda.format(grupo.montoTotal)} • ${grupo.pagos.size} cuota(s)"
         holder.tvBadge.text = grupo.estado
+        when (grupo.estado.lowercase(Locale.ROOT)) {
+            "en mora" -> {
+                holder.tvBadge.setBackgroundResource(R.drawable.bg_status_en_mora)
+                holder.tvBadge.setTextColor(ContextCompat.getColor(context, R.color.error_text))
+            }
+            "finalizado" -> {
+                holder.tvBadge.setBackgroundResource(R.drawable.bg_status_inactivo)
+                holder.tvBadge.setTextColor(ContextCompat.getColor(context, R.color.badge_role_text))
+            }
+            else -> {
+                holder.tvBadge.setBackgroundResource(R.drawable.bg_status_al_dia)
+                holder.tvBadge.setTextColor(ContextCompat.getColor(context, R.color.success_text))
+            }
+        }
 
         // Control visual del estado expandido/colapsado
         holder.layoutExpandableContent.visibility = if (isExpanded) View.VISIBLE else View.GONE

@@ -12,8 +12,8 @@ import java.text.NumberFormat
 import java.util.Locale
 
 class PrestamosAdapter(
-    private var lista: List<PrestamoItem>,
-    private val onItemClick: (PrestamoItem) -> Unit
+    private var lista: List<ClientePrestamosGrupo>,
+    private val onItemClick: (ClientePrestamosGrupo) -> Unit
 ) : RecyclerView.Adapter<PrestamosAdapter.PrestamoViewHolder>() {
 
     private val formatoMoneda = NumberFormat.getCurrencyInstance(Locale.US)
@@ -25,37 +25,41 @@ class PrestamosAdapter(
         val tvBadge: TextView = view.findViewById(R.id.tvItemEstadoBadge)
         val pbProgreso: ProgressBar = view.findViewById(R.id.pbProgresoPrestamo)
 
-        fun bind(prestamo: PrestamoItem) {
-            tvNombre.text = prestamo.clienteNombre
-            tvMonto.text = formatoMoneda.format(prestamo.montoTotal)
-            tvCuotas.text = itemView.context.getString(
-                R.string.cuota_info,
-                prestamo.cuotasPagadas,
-                prestamo.cuotasTotales
-            )
+        fun bind(grupo: ClientePrestamosGrupo) {
+            val ctx = itemView.context
+            tvNombre.text = grupo.clienteNombre
+            tvMonto.text = formatoMoneda.format(grupo.montoTotalAcumulado)
 
-            val progreso = if (prestamo.cuotasTotales > 0) {
-                ((prestamo.cuotasPagadas.toFloat() / prestamo.cuotasTotales) * 100).toInt()
+            // Si tiene más de 1 préstamo lo indica claramente
+            val cantidad = grupo.prestamos.size
+            tvCuotas.text = if (cantidad == 1) {
+                "1 préstamo • Cuota ${grupo.cuotasPagadasTotales} de ${grupo.cuotasTotalesAcumuladas}"
+            } else {
+                "$cantidad préstamos • Cuotas ${grupo.cuotasPagadasTotales} de ${grupo.cuotasTotalesAcumuladas}"
+            }
+
+            val progreso = if (grupo.cuotasTotalesAcumuladas > 0) {
+                ((grupo.cuotasPagadasTotales.toFloat() / grupo.cuotasTotalesAcumuladas) * 100).toInt()
             } else 0
             pbProgreso.progress = progreso
 
-            tvBadge.text = prestamo.estado
-            when (prestamo.estado.lowercase(Locale.ROOT)) {
+            tvBadge.text = grupo.estadoPrincipal
+            when (grupo.estadoPrincipal.lowercase(Locale.ROOT)) {
                 "en mora" -> {
                     tvBadge.setBackgroundResource(R.drawable.bg_status_en_mora)
-                    tvBadge.setTextColor(ContextCompat.getColor(itemView.context, android.R.color.holo_red_dark))
+                    tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
                 }
                 "finalizado" -> {
                     tvBadge.setBackgroundResource(R.drawable.bg_status_inactivo)
-                    tvBadge.setTextColor(ContextCompat.getColor(itemView.context, android.R.color.darker_gray))
+                    tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.badge_role_text))
                 }
                 else -> {
                     tvBadge.setBackgroundResource(R.drawable.bg_status_al_dia)
-                    tvBadge.setTextColor(ContextCompat.getColor(itemView.context, android.R.color.holo_green_dark))
+                    tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.success_text))
                 }
             }
 
-            itemView.setOnClickListener { onItemClick(prestamo) }
+            itemView.setOnClickListener { onItemClick(grupo) }
         }
     }
 
@@ -70,7 +74,7 @@ class PrestamosAdapter(
 
     override fun getItemCount(): Int = lista.size
 
-    fun actualizarLista(nuevaLista: List<PrestamoItem>) {
+    fun actualizarLista(nuevaLista: List<ClientePrestamosGrupo>) {
         lista = nuevaLista
         notifyDataSetChanged()
     }

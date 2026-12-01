@@ -48,7 +48,8 @@ class AjustesFragment : Fragment() {
     private lateinit var tvNombreAdmin: TextView
     private lateinit var tvEmailAdmin: TextView
     private lateinit var btnEditarNombre: View
-    private lateinit var switchModoClaro: SwitchMaterial
+    private lateinit var btnSelectorTema: View
+    private lateinit var tvTemaActual: TextView
     private lateinit var switchNotificaciones: SwitchMaterial
     private lateinit var btnCambiarPassword: View
     private lateinit var btnCambiarCuenta: View
@@ -59,7 +60,6 @@ class AjustesFragment : Fragment() {
     private var fotoMostrada = -1
     private var esperandoAjustesNotificaciones = false
 
-    // ---------------- Launchers ----------------
     private val seleccionarFoto =
         registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) {
@@ -73,7 +73,6 @@ class AjustesFragment : Fragment() {
                 programarWorkerCobroDiario()
             } else {
                 marcarSwitchNotificaciones(false)
-                // Si ya no se puede volver a mostrar el diálogo del sistema -> mandar a Ajustes
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
                 ) {
@@ -89,7 +88,6 @@ class AjustesFragment : Fragment() {
         if (isChecked) activarNotificaciones() else cancelarNotificacionesCobro()
     }
 
-    // ---------------- Ciclo de vida ----------------
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -115,45 +113,36 @@ class AjustesFragment : Fragment() {
         if (esperandoAjustesNotificaciones) {
             esperandoAjustesNotificaciones = false
             if (permitido) {
-                // El usuario volvió de Ajustes y ya las habilitó
                 marcarSwitchNotificaciones(true)
                 programarWorkerCobroDiario()
                 return
             }
         }
-        // Si había activado el switch pero luego revocó el permiso en el sistema
         if (quiere && !permitido) {
             marcarSwitchNotificaciones(false)
             cancelarNotificacionesCobro(silencioso = true)
         }
     }
 
-    // ---------------- Vistas ----------------
     private fun initViews(v: View) {
         imgFotoPerfil = v.findViewById(R.id.imgFotoPerfil)
         tvNombreAdmin = v.findViewById(R.id.tvNombreAdmin)
         tvEmailAdmin = v.findViewById(R.id.tvEmailAdmin)
         btnEditarNombre = v.findViewById(R.id.btnEditarNombre)
-        switchModoClaro = v.findViewById(R.id.switchModoClaro)
+        btnSelectorTema = v.findViewById(R.id.btnSelectorTema)
+        tvTemaActual = v.findViewById(R.id.tvTemaActual)
         switchNotificaciones = v.findViewById(R.id.switchNotificaciones)
         btnCambiarPassword = v.findViewById(R.id.btnCambiarPassword)
         btnCambiarCuenta = v.findViewById(R.id.btnCambiarCuenta)
         btnCerrarSesion = v.findViewById(R.id.btnCerrarSesion)
 
-        switchModoClaro.isChecked = prefs.getBoolean("modo_claro", true)
-        // El switch solo aparece activo si el usuario lo quiere Y el sistema lo permite
+        actualizarTextoTema(prefs.getString("modo_tema", "sistema") ?: "sistema")
         switchNotificaciones.isChecked =
             prefs.getBoolean(PREF_NOTIF, false) && notificacionesPermitidas()
     }
 
     private fun setupListeners() {
-        switchModoClaro.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean("modo_claro", isChecked).apply()
-            AppCompatDelegate.setDefaultNightMode(
-                if (isChecked) AppCompatDelegate.MODE_NIGHT_NO else AppCompatDelegate.MODE_NIGHT_YES
-            )
-        }
-
+        btnSelectorTema.setOnClickListener { mostrarDialogoSeleccionTema() }
         switchNotificaciones.setOnCheckedChangeListener(notifListener)
 
         imgFotoPerfil.setOnClickListener { elegirFoto() }
@@ -162,6 +151,48 @@ class AjustesFragment : Fragment() {
         btnCambiarPassword.setOnClickListener { mostrarDialogoPassword() }
         btnCambiarCuenta.setOnClickListener { cerrarSesionYRedirigir() }
         btnCerrarSesion.setOnClickListener { cerrarSesionYRedirigir() }
+    }
+
+    private fun mostrarDialogoSeleccionTema() {
+        val opciones = arrayOf("Predeterminado del sistema", "Modo Claro", "Modo Oscuro")
+        val modoActual = prefs.getString("modo_tema", "sistema")
+        val seleccionInicial = when (modoActual) {
+            "claro" -> 1
+            "oscuro" -> 2
+            else -> 0
+        }
+
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Seleccionar Tema")
+            .setSingleChoiceItems(opciones, seleccionInicial) { dialog, which ->
+                val nuevoModo = when (which) {
+                    1 -> "claro"
+                    2 -> "oscuro"
+                    else -> "sistema"
+                }
+                prefs.edit().putString("modo_tema", nuevoModo).apply()
+                actualizarTextoTema(nuevoModo)
+                aplicarTema(nuevoModo)
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun actualizarTextoTema(modo: String) {
+        tvTemaActual.text = when (modo) {
+            "claro" -> "Modo Claro"
+            "oscuro" -> "Modo Oscuro"
+            else -> "Predeterminado del sistema"
+        }
+    }
+
+    private fun aplicarTema(modo: String) {
+        when (modo) {
+            "claro" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+            "oscuro" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        }
     }
 
     private fun observeViewModel() {
@@ -190,14 +221,12 @@ class AjustesFragment : Fragment() {
         }
     }
 
-    // ---------------- Foto ----------------
     private fun elegirFoto() {
         seleccionarFoto.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
     }
 
-    // ---------------- Diálogo: nombre ----------------
     private fun mostrarDialogoNombre() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_editar_nombre, null)
         val til = dialogView.findViewById<TextInputLayout>(R.id.tilNombre)
@@ -231,7 +260,6 @@ class AjustesFragment : Fragment() {
         dialog.show()
     }
 
-    // ---------------- Diálogo: contraseña ----------------
     private fun mostrarDialogoPassword() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_cambiar_password, null)
         val etActual = dialogView.findViewById<TextInputEditText>(R.id.etPasswordActual)
@@ -270,7 +298,6 @@ class AjustesFragment : Fragment() {
         dialog.show()
     }
 
-    // ---------------- Notificaciones ----------------
     private fun notificacionesPermitidas(): Boolean =
         NotificationManagerCompat.from(requireContext()).areNotificationsEnabled()
 
@@ -287,7 +314,6 @@ class AjustesFragment : Fragment() {
                 pedirPermisoNotificaciones.launch(permiso)
             }
         } else {
-            // Android 12 o menor: no hay diálogo de permiso, el usuario las bloqueó en Ajustes
             marcarSwitchNotificaciones(false)
             mostrarDialogoAbrirAjustes()
         }
@@ -327,7 +353,6 @@ class AjustesFragment : Fragment() {
         }
     }
 
-    /** Cambia el switch sin disparar el listener (y guarda la preferencia). */
     private fun marcarSwitchNotificaciones(valor: Boolean) {
         switchNotificaciones.setOnCheckedChangeListener(null)
         switchNotificaciones.isChecked = valor
@@ -350,9 +375,9 @@ class AjustesFragment : Fragment() {
         if (!silencioso) toast("Notificaciones de cobro desactivadas")
     }
 
-    // ---------------- Sesión ----------------
     private fun cerrarSesionYRedirigir() {
         viewModel.cerrarSesion()
+
         val intent = Intent(requireContext(), LoginActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }

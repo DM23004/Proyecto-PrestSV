@@ -1,6 +1,7 @@
 package com.ues.prestsv.prestamos
 
 import android.content.Intent
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -66,6 +67,8 @@ class DetallePrestamoDialogFragment : DialogFragment() {
             return
         }
 
+        val ctx = requireContext()
+
         val tvNombre = view.findViewById<TextView>(R.id.tvDetalleClienteNombre)
         val tvDui = view.findViewById<TextView>(R.id.tvDetalleClienteDui)
         val tvBadge = view.findViewById<TextView>(R.id.tvDetalleEstadoBadge)
@@ -107,23 +110,23 @@ class DetallePrestamoDialogFragment : DialogFragment() {
         tvMontoTotal.text = formatoMoneda.format(prestamo.montoTotal)
         tvFechas.text = "Día ${prestamo.diaPagoMensual} (Inicio: ${prestamo.fechaInicioTexto})"
 
-        // Configurar estado visual
+        // Configurar estado visual con colores adaptados a Modo Claro y Oscuro
         tvBadge.text = prestamo.estado
         when (prestamo.estado.lowercase(Locale.ROOT)) {
             "en mora" -> {
                 tvBadge.setBackgroundResource(R.drawable.bg_status_en_mora)
-                tvBadge.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_red_dark))
+                tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.error_text))
                 btnCambiarMora.text = "Quitar Mora (Al día)"
             }
             "finalizado" -> {
                 tvBadge.setBackgroundResource(R.drawable.bg_status_inactivo)
-                tvBadge.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
+                tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.badge_role_text))
                 btnCambiarMora.isEnabled = false
                 btnCambiarMora.text = "Crédito Finalizado"
             }
             else -> {
                 tvBadge.setBackgroundResource(R.drawable.bg_status_al_dia)
-                tvBadge.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_green_dark))
+                tvBadge.setTextColor(ContextCompat.getColor(ctx, R.color.success_text))
                 btnCambiarMora.text = "Marcar en Mora"
             }
         }
@@ -146,7 +149,7 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                     val sdf = SimpleDateFormat("dd/MM/yyyy hh:mm a", Locale.getDefault())
 
                     pagos.forEach { pago ->
-                        val fila = LinearLayout(requireContext()).apply {
+                        val fila = LinearLayout(ctx).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
                             setPadding(8, 12, 8, 12)
@@ -158,18 +161,22 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                             "Fecha registrada"
                         }
 
-                        val tvInfoPago = TextView(requireContext()).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        val tvInfoPago = TextView(ctx).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                0,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                1f
+                            )
                             text = "${pago.tipoPago} • $fechaStr"
                             textSize = 12f
-                            setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
+                            setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
                         }
 
-                        val tvMontoPago = TextView(requireContext()).apply {
+                        val tvMontoPago = TextView(ctx).apply {
                             text = "+ ${formatoMoneda.format(pago.montoPagado)}"
                             textSize = 13f
-                            setTypeface(typeface, android.graphics.Typeface.BOLD)
-                            setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_green_dark))
+                            setTypeface(typeface, Typeface.BOLD)
+                            setTextColor(ContextCompat.getColor(ctx, R.color.success_text))
                         }
 
                         fila.addView(tvInfoPago)
@@ -194,7 +201,7 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                 val url = "https://api.whatsapp.com/send?phone=$telefonoLimpio&text=${URLEncoder.encode(mensaje, "UTF-8")}"
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             } catch (_: Exception) {
-                Toast.makeText(requireContext(), "No se pudo abrir WhatsApp", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "No se pudo abrir WhatsApp", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -229,12 +236,12 @@ class DetallePrestamoDialogFragment : DialogFragment() {
                         connector.updateCliente.ref(varsCliente).execute()
                     }
 
-                    Toast.makeText(requireContext(), "Estado actualizado a $nuevoEstadoCliente", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Estado actualizado a $nuevoEstadoCliente", Toast.LENGTH_SHORT).show()
                     onPrestamoActualizadoListener?.invoke()
                     dismiss()
                 } catch (_: Exception) {
                     btnCambiarMora.isEnabled = true
-                    Toast.makeText(requireContext(), "Error al cambiar estado", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Error al cambiar estado", Toast.LENGTH_SHORT).show()
                 }
             }
         }

@@ -10,9 +10,9 @@ import androidx.work.WorkerParameters
 import com.google.firebase.auth.FirebaseAuth
 import com.ues.prestsv.R
 import com.ues.prestsv.dataconnect.PrestsvConnector
-import java.util.Calendar
 import com.ues.prestsv.dataconnect.instance
 import com.ues.prestsv.dataconnect.ref
+import java.util.Calendar
 
 class CobroNotificationWorker(
     private val context: Context,
@@ -33,7 +33,6 @@ class CobroNotificationWorker(
 
             val diaActual = Calendar.getInstance().get(Calendar.DAY_OF_MONTH)
 
-            // Filtrar préstamos activos que tienen fecha de cobro hoy
             val cobrosHoy = listaPrestamos.filter { p ->
                 p.estado.uppercase() != "FINALIZADO" && p.saldoPendiente > 0.01 && p.diaPagoMensual == diaActual
             }
@@ -63,10 +62,13 @@ class CobroNotificationWorker(
             notificationManager.createNotificationChannel(channel)
         }
 
+        val mensaje = "Tienes $cantidadCobros préstamo(s) pendiente(s) de cobro programados para hoy."
+
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_dollar_icon) // Usamos el dólar corporativo de la app
             .setContentTitle("PrestSV - Cobros del Día")
-            .setContentText("Tienes $cantidadCobros préstamo(s) pendiente(s) de cobro programados para hoy.")
+            .setContentText(mensaje)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(mensaje))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
 

@@ -10,8 +10,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.math.ceil
 import java.text.SimpleDateFormat
+import java.util.Locale
+import kotlin.math.ceil
 
 class PrestamosViewModel : ViewModel() {
 
@@ -50,12 +51,24 @@ class PrestamosViewModel : ViewModel() {
                     _uiState.update { it.copy(adminId = adminUuid) }
                 }
 
+                // 1. Obtener IDs de clientes inactivos para ocultar todos sus registros
+                val clientesRes = connector.getClientesByAdmin.ref(adminId = adminUuid).execute()
+                val clientesInactivosIds = clientesRes.data.clientes
+                    .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
+                    .map { it.id }
+                    .toSet()
+
+                // 2. Obtener préstamos filtrando los clientes inactivos
                 val prestamosResponse = connector.getPrestamosDashboard.ref(adminId = adminUuid).execute()
-                val listaRaw = prestamosResponse.data.prestamos
-                val formatoFecha = SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault())
+                val listaRaw = prestamosResponse.data.prestamos.filter { p ->
+                    p.cliente.id !in clientesInactivosIds
+                }
+
+                val formatoFecha = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
 
                 val listaMapeada = listaRaw.map { p ->
-                    val estadoLegible = when (p.estado.uppercase()) {
+                    val estadoUpper = p.estado.trim().uppercase()
+                    val estadoLegible = when (estadoUpper) {
                         "AL_DIA", "AL DIA" -> "Al día"
                         "EN_MORA", "EN MORA" -> "En mora"
                         "FINALIZADO" -> "Finalizado"
@@ -68,6 +81,13 @@ class PrestamosViewModel : ViewModel() {
                         "Reciente"
                     }
 
+                    // Si el préstamo ya está finalizado, garantizamos que sus cuotas pagadas igualen al total
+                    val cuotasPagadasReales = if (estadoLegible == "Finalizado") {
+                        p.plazoMeses
+                    } else {
+                        p.cuotasPagadas ?: 0
+                    }
+
                     PrestamoItem(
                         id = p.id.toString(),
                         clienteId = p.cliente.id.toString(),
@@ -77,9 +97,9 @@ class PrestamosViewModel : ViewModel() {
                         montoPrestado = p.montoPrestado,
                         tasaInteres = p.tasaInteres,
                         montoTotal = p.montoTotal,
-                        saldoPendiente = p.saldoPendiente,
+                        saldoPendiente = if (estadoLegible == "Finalizado") 0.0 else p.saldoPendiente,
                         cuotasTotales = p.plazoMeses,
-                        cuotasPagadas = p.cuotasPagadas ?: 0,
+                        cuotasPagadas = cuotasPagadasReales,
                         diaPagoMensual = p.diaPagoMensual,
                         fechaInicioTexto = fechaStr,
                         estado = estadoLegible
@@ -117,7 +137,9 @@ class PrestamosViewModel : ViewModel() {
 
     private fun aplicarFiltrosYPaginacion() {
         val actual = _uiState.value
-        val filtrados = actual.prestamos.filter { item ->
+
+        // 1. Filtrar préstamos individuales según búsqueda y estado
+        val prestamosFiltrados = actual.prestamos.filter { item ->
             val coincideTexto = actual.textoBusqueda.isBlank() ||
                     item.clienteNombre.contains(actual.textoBusqueda, ignoreCase = true) ||
                     item.clienteDui.contains(actual.textoBusqueda, ignoreCase = true)
@@ -128,14 +150,45 @@ class PrestamosViewModel : ViewModel() {
             coincideTexto && coincideEstado
         }
 
-        val totalPaginas = if (filtrados.isEmpty()) 1 else ceil(filtrados.size.toDouble() / actual.elementosPorPagina).toInt()
-        val inicio = (actual.paginaActual - 1) * actual.elementosPorPagina
-        val fin = (inicio + actual.elementosPorPagina).coerceAtMost(filtrados.size)
-        val paginados = if (inicio < filtrados.size) filtrados.subList(inicio, fin) else emptyList()
+        // 2. Agrupar préstamos por clienteId para mostrar 1 sola fila por persona
+        val grupos = prestamosFiltrados
+            .groupBy { it.clienteId }
+            .map { (clienteId, listaCliente) ->
+                val primero = listaCliente.first()
+
+                // Prioridad de estado del cliente: En mora > Al día > Finalizado
+                val estadoPrioritario = when {
+                    listaCliente.any { it.estado.equals("En mora", ignoreCase = true) } -> "En mora"
+                    listaCliente.any { it.estado.equals("Al día", ignoreCase = true) } -> "Al día"
+                    else -> "Finalizado"
+                }
+
+                ClientePrestamosGrupo(
+                    clienteId = clienteId,
+                    clienteNombre = primero.clienteNombre,
+                    clienteDui = primero.clienteDui,
+                    clienteTelefono = primero.clienteTelefono,
+                    prestamos = listaCliente,
+                    montoTotalAcumulado = listaCliente.sumOf { it.montoTotal },
+                    saldoPendienteAcumulado = listaCliente.sumOf { it.saldoPendiente },
+                    cuotasPagadasTotales = listaCliente.sumOf { it.cuotasPagadas },
+                    cuotasTotalesAcumuladas = listaCliente.sumOf { it.cuotasTotales },
+                    estadoPrincipal = estadoPrioritario
+                )
+            }
+
+        val totalPaginas = if (grupos.isEmpty()) 1 else ceil(grupos.size.toDouble() / actual.elementosPorPagina).toInt()
+        val paginaSegura = actual.paginaActual.coerceIn(1, totalPaginas)
+
+        val inicio = (paginaSegura - 1) * actual.elementosPorPagina
+        val fin = (inicio + actual.elementosPorPagina).coerceAtMost(grupos.size)
+        val paginados = if (inicio < grupos.size && inicio >= 0) grupos.subList(inicio, fin) else emptyList()
 
         _uiState.update {
             it.copy(
-                prestamosFiltrados = paginados,
+                paginaActual = paginaSegura,
+                gruposClientesTotal = grupos.size,
+                gruposFiltrados = paginados,
                 totalPaginas = totalPaginas
             )
         }

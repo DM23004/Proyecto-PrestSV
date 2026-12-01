@@ -1,7 +1,9 @@
 package com.ues.prestsv.dashboard
 
+import android.content.Context
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.fragment.app.Fragment
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.ues.prestsv.R
@@ -14,12 +16,19 @@ import com.ues.prestsv.pagos.PagosFragment
 class DashboardActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Aplicar preferencia de tema guardada antes de inflar vistas
+        val prefs = getSharedPreferences("prestsv_prefs", Context.MODE_PRIVATE)
+        when (prefs.getString("modo_tema", "sistema")) {
+            "claro" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+            "oscuro" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        }
+
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_dashboard)
 
         val bottomNavigation = findViewById<BottomNavigationView>(R.id.bottomNavigation)
 
-        // Cargar el fragmento de Inicio por defecto
         if (savedInstanceState == null) {
             cambiarFragmento(InicioFragment())
         }

@@ -72,9 +72,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                app:cardBackgroundColor="@color/primary"
+                app:cardBackgroundColor="@color/hero_card_bg"
                 app:cardCornerRadius="14dp"
-                app:cardElevation="0dp">
+                app:cardElevation="0dp"
+                app:strokeColor="@color/card_stroke"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -86,8 +88,9 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Saldo Pendiente"
-                        android:textColor="@color/secondary"
-                        android:textSize="12sp" />
+                        android:textColor="#93C5FD"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:id="@+id/tvDetalleSaldoPendiente"
@@ -95,7 +98,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:text="$0.00"
-                        android:textColor="@color/white"
+                        android:textColor="#FFFFFF"
                         android:textSize="26sp"
                         android:textStyle="bold" />
 
@@ -111,7 +114,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="Cuota 0 de 6"
-                            android:textColor="@color/white"
+                            android:textColor="#FFFFFF"
                             android:textSize="12sp" />
 
                         <TextView
@@ -119,7 +122,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="Cuota: $0.00 / mes"
-                            android:textColor="@color/white"
+                            android:textColor="#FFFFFF"
                             android:textSize="12sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -132,8 +135,8 @@
                         android:layout_marginTop="8dp"
                         android:max="100"
                         android:progress="0"
-                        android:progressBackgroundTint="@color/primary_variant"
-                        android:progressTint="@color/secondary" />
+                        android:progressBackgroundTint="#33FFFFFF"
+                        android:progressTint="#93C5FD" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -142,7 +145,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                app:cardBackgroundColor="@color/ps_chip"
+                app:cardBackgroundColor="@color/surface"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp"
                 app:strokeColor="@color/card_stroke"
@@ -326,7 +329,7 @@
                 android:layout_marginTop="16dp"
                 android:backgroundTint="@color/primary"
                 android:text="Cerrar"
-                android:textColor="@color/white" />
+                android:textColor="@color/on_primary_text" />
 
         </LinearLayout>
     </ScrollView>

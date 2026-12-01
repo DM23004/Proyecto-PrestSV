@@ -35,6 +35,7 @@ class PrestamosFragment : Fragment() {
     private lateinit var btnSiguiente: TextView
     private lateinit var tvPagina1: TextView
     private lateinit var tvPagina2: TextView
+    private lateinit var tvPagina3: TextView
     private lateinit var tvMostrando: TextView
     private lateinit var fabAgregar: FloatingActionButton
 
@@ -69,17 +70,18 @@ class PrestamosFragment : Fragment() {
         btnSiguiente = v.findViewById(R.id.btnSiguientePrestamo)
         tvPagina1 = v.findViewById(R.id.tvPagina1Prestamo)
         tvPagina2 = v.findViewById(R.id.tvPagina2Prestamo)
+        tvPagina3 = v.findViewById(R.id.tvPagina3Prestamo)
         tvMostrando = v.findViewById(R.id.tvMostrandoPrestamo)
         fabAgregar = v.findViewById(R.id.fabAgregarPrestamo)
     }
 
     private fun setupRecycler() {
-        adapter = PrestamosAdapter(emptyList()) { prestamo ->
-            val dialog = DetallePrestamoDialogFragment.newInstance(prestamo)
+        adapter = PrestamosAdapter(emptyList()) { grupoCliente ->
+            val dialog = PrestamosClienteDialogFragment.newInstance(grupoCliente)
             dialog.setOnPrestamoActualizadoListener {
                 viewModel.cargarPrestamos()
             }
-            dialog.show(parentFragmentManager, DetallePrestamoDialogFragment.TAG)
+            dialog.show(parentFragmentManager, PrestamosClienteDialogFragment.TAG)
         }
         recycler.layoutManager = LinearLayoutManager(requireContext())
         recycler.adapter = adapter
@@ -93,15 +95,29 @@ class PrestamosFragment : Fragment() {
         btnFiltroEstado.setOnClickListener { mostrarMenuFiltro(it) }
 
         btnAnterior.setOnClickListener {
-            viewModel.irAPagina(viewModel.uiState.value.paginaActual - 1)
+            val currentState = viewModel.uiState.value
+            if (currentState.paginaActual > 1) {
+                viewModel.irAPagina(currentState.paginaActual - 1)
+            }
         }
 
         btnSiguiente.setOnClickListener {
-            viewModel.irAPagina(viewModel.uiState.value.paginaActual + 1)
+            val currentState = viewModel.uiState.value
+            if (currentState.paginaActual < currentState.totalPaginas) {
+                viewModel.irAPagina(currentState.paginaActual + 1)
+            }
         }
 
-        tvPagina1.setOnClickListener { viewModel.irAPagina(1) }
-        tvPagina2.setOnClickListener { viewModel.irAPagina(2) }
+        val botonesPagina = listOf(tvPagina1, tvPagina2, tvPagina3)
+        botonesPagina.forEach { boton ->
+            boton.setOnClickListener {
+                val paginaDestino = boton.text.toString().toIntOrNull() ?: return@setOnClickListener
+                val totalPaginas = viewModel.uiState.value.totalPaginas
+                if (paginaDestino in 1..totalPaginas) {
+                    viewModel.irAPagina(paginaDestino)
+                }
+            }
+        }
 
         fabAgregar.setOnClickListener {
             val dialog = CrearPrestamoDialogFragment.newInstance()
@@ -137,9 +153,9 @@ class PrestamosFragment : Fragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState.collect { state ->
-                    adapter.actualizarLista(state.prestamosFiltrados)
+                    adapter.actualizarLista(state.gruposFiltrados)
 
-                    if (state.prestamosFiltrados.isEmpty() && !state.isLoading) {
+                    if (state.gruposFiltrados.isEmpty() && !state.isLoading) {
                         layoutEmpty.visibility = View.VISIBLE
                         recycler.visibility = View.GONE
                     } else {
@@ -154,25 +170,54 @@ class PrestamosFragment : Fragment() {
     }
 
     private fun actualizarPaginacion(state: PrestamosUiState) {
-        val total = state.prestamos.size
+        val total = state.gruposClientesTotal
         val inicio = if (total == 0) 0 else ((state.paginaActual - 1) * state.elementosPorPagina) + 1
         val fin = (state.paginaActual * state.elementosPorPagina).coerceAtMost(total)
         tvMostrando.text = getString(R.string.mostrando_paginacion, inicio, fin, total)
 
-        tvPagina1.text = "1"
-        tvPagina2.text = "2"
-        tvPagina2.visibility = if (state.totalPaginas > 1) View.VISIBLE else View.GONE
+        val totalPaginas = state.totalPaginas.coerceAtLeast(1)
+        val paginaActual = state.paginaActual
 
-        if (state.paginaActual == 1) {
-            tvPagina1.setBackgroundResource(R.drawable.bg_page_active)
-            tvPagina1.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.white))
-            tvPagina2.setBackgroundResource(R.drawable.bg_page_inactive)
-            tvPagina2.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
+        val paginaInicio = when {
+            totalPaginas <= 3 -> 1
+            paginaActual <= 2 -> 1
+            paginaActual >= totalPaginas - 1 -> totalPaginas - 2
+            else -> paginaActual - 1
+        }
+
+        val botones = listOf(tvPagina1, tvPagina2, tvPagina3)
+        botones.forEachIndexed { index, textView ->
+            val numeroPagina = paginaInicio + index
+            textView.text = numeroPagina.toString()
+
+            val esActiva = (numeroPagina == paginaActual)
+            val existePagina = (numeroPagina <= totalPaginas) && total > 0
+
+            actualizarEstiloBotonPagina(textView, esActiva, existePagina)
+        }
+
+        val puedeAnterior = paginaActual > 1
+        val puedeSiguiente = paginaActual < totalPaginas
+
+        btnAnterior.isEnabled = puedeAnterior
+        btnAnterior.alpha = if (puedeAnterior) 1.0f else 0.45f
+
+        btnSiguiente.isEnabled = puedeSiguiente
+        btnSiguiente.alpha = if (puedeSiguiente) 1.0f else 0.45f
+    }
+
+    private fun actualizarEstiloBotonPagina(textView: TextView, esActivo: Boolean, habilitado: Boolean) {
+        val context = requireContext()
+        if (esActivo) {
+            textView.setBackgroundResource(R.drawable.bg_page_active)
+            textView.setTextColor(ContextCompat.getColor(context, R.color.on_primary_text))
+            textView.alpha = 1.0f
+            textView.isEnabled = true
         } else {
-            tvPagina2.setBackgroundResource(R.drawable.bg_page_active)
-            tvPagina2.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.white))
-            tvPagina1.setBackgroundResource(R.drawable.bg_page_inactive)
-            tvPagina1.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
+            textView.setBackgroundResource(R.drawable.bg_page_inactive)
+            textView.setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            textView.alpha = if (habilitado) 1.0f else 0.45f
+            textView.isEnabled = habilitado
         }
     }
 }

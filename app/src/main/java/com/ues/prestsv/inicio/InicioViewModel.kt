@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.dataconnect.*
 import com.ues.prestsv.dataconnect.*
+import com.ues.prestsv.prestamos.ClientePrestamosGrupo
+import com.ues.prestsv.prestamos.PrestamoItem
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -20,7 +22,7 @@ class InicioViewModel : ViewModel() {
     private val auth = FirebaseAuth.getInstance()
     private val connector = PrestsvConnector.instance
 
-    private var todosLosPrestamos: MutableList<PrestamoReciente> = mutableListOf()
+    private var todosLosPrestamosRaw: MutableList<PrestamoItem> = mutableListOf()
     private var paginaActual = 1
     private val itemsPorPagina = 10
     private var ordenActual = "Más recientes"
@@ -33,7 +35,6 @@ class InicioViewModel : ViewModel() {
 
         viewModelScope.launch {
             try {
-                // 1. Obtener el UUID del administrador
                 val userQuery = connector.getUserByUid.ref(uid = currentUser.uid).execute()
                 val usuarioDb = userQuery.data.users.firstOrNull()
 
@@ -42,14 +43,23 @@ class InicioViewModel : ViewModel() {
                     return@launch
                 }
 
-                // 2. Consultar los préstamos en Data Connect
+                // 1. Obtener IDs de clientes inactivos para ocultarlos también en Inicio
+                val clientesRes = connector.getClientesByAdmin.ref(adminId = usuarioDb.id).execute()
+                val clientesInactivosIds = clientesRes.data.clientes
+                    .filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
+                    .map { it.id }
+                    .toSet()
+
+                // 2. Consultar los préstamos filtrando clientes inactivos
                 val prestamosResponse = connector.getPrestamosDashboard.ref(adminId = usuarioDb.id).execute()
-                val listaPrestamos = prestamosResponse.data.prestamos
+                val listaPrestamos = prestamosResponse.data.prestamos.filter { p ->
+                    p.cliente.id !in clientesInactivosIds
+                }
 
                 var totalIngresos = 0.0
                 var conteoAlDia = 0
                 var conteoMora = 0
-                todosLosPrestamos.clear()
+                todosLosPrestamosRaw.clear()
 
                 for (p in listaPrestamos) {
                     val monto = p.montoTotal
@@ -65,13 +75,35 @@ class InicioViewModel : ViewModel() {
                         "Reciente"
                     }
 
-                    todosLosPrestamos.add(
-                        PrestamoReciente(
+                    val estadoLegible = when (estadoUpper) {
+                        "AL_DIA", "AL DIA" -> "Al día"
+                        "EN_MORA", "EN MORA" -> "En mora"
+                        "FINALIZADO" -> "Finalizado"
+                        else -> p.estado
+                    }
+
+                    val cuotasPagadasReales = if (estadoLegible == "Finalizado") {
+                        p.plazoMeses
+                    } else {
+                        p.cuotasPagadas ?: 0
+                    }
+
+                    todosLosPrestamosRaw.add(
+                        PrestamoItem(
                             id = p.id.toString(),
+                            clienteId = p.cliente.id.toString(),
                             clienteNombre = p.cliente.nombreCompleto,
-                            fecha = fechaTexto,
-                            monto = monto,
-                            enMora = esMora
+                            clienteDui = p.cliente.dui,
+                            clienteTelefono = p.cliente.telefono,
+                            montoPrestado = p.montoPrestado,
+                            tasaInteres = p.tasaInteres,
+                            montoTotal = monto,
+                            saldoPendiente = if (estadoLegible == "Finalizado") 0.0 else p.saldoPendiente,
+                            cuotasTotales = p.plazoMeses,
+                            cuotasPagadas = cuotasPagadasReales,
+                            diaPagoMensual = p.diaPagoMensual,
+                            fechaInicioTexto = fechaTexto,
+                            estado = estadoLegible
                         )
                     )
                 }
@@ -80,11 +112,15 @@ class InicioViewModel : ViewModel() {
                 val pctAlDia = if (total > 0) (conteoAlDia * 100) / total else 0
                 val pctMora = if (total > 0) (conteoMora * 100) / total else 0
 
-                ordenarYActualizarPagina(
-                    ingresos = totalIngresos,
-                    pctAlDia = pctAlDia,
-                    pctMora = pctMora
+                val estadoPrevio = _uiState.value ?: InicioUiState()
+                _uiState.value = estadoPrevio.copy(
+                    ingresosMes = totalIngresos,
+                    porcentajeAlDia = pctAlDia,
+                    porcentajeMora = pctMora,
+                    isLoading = false
                 )
+
+                actualizarEstadoPaginado()
 
             } catch (_: Exception) {
                 _uiState.value = InicioUiState(
@@ -97,57 +133,80 @@ class InicioViewModel : ViewModel() {
         }
     }
 
+    fun ciclarOrden() {
+        ordenActual = when (ordenActual) {
+            "Más recientes" -> "Más antiguos"
+            "Más antiguos" -> "Mayor monto"
+            else -> "Más recientes"
+        }
+        paginaActual = 1
+        actualizarEstadoPaginado()
+    }
+
     fun cambiarPagina(nuevaPagina: Int) {
-        val totalPaginas = ceil(todosLosPrestamos.size.toDouble() / itemsPorPagina).toInt().coerceAtLeast(1)
+        val grupos = agruparPrestamosPorCliente()
+        val totalPaginas = ceil(grupos.size.toDouble() / itemsPorPagina).toInt().coerceAtLeast(1)
         if (nuevaPagina in 1..totalPaginas) {
             paginaActual = nuevaPagina
             actualizarEstadoPaginado()
         }
     }
 
-    fun aplicarOrden(criterio: String) {
-        ordenActual = criterio
-        when (criterio) {
-            "Más recientes" -> todosLosPrestamos.reverse()
-            "Más antiguos" -> todosLosPrestamos.sortBy { it.fecha }
-            "Mayor monto" -> todosLosPrestamos.sortByDescending { it.monto }
-        }
-        paginaActual = 1
-        actualizarEstadoPaginado()
-    }
+    private fun agruparPrestamosPorCliente(): List<ClientePrestamosGrupo> {
+        val grupos = todosLosPrestamosRaw
+            .groupBy { it.clienteId }
+            .map { (_, listaCliente) ->
+                val primero = listaCliente.first()
+                val estadoPrioritario = when {
+                    listaCliente.any { it.estado.equals("En mora", true) } -> "En mora"
+                    listaCliente.any { it.estado.equals("Al día", true) } -> "Al día"
+                    else -> "Finalizado"
+                }
 
-    private fun ordenarYActualizarPagina(ingresos: Double, pctAlDia: Int, pctMora: Int) {
-        aplicarOrden(ordenActual)
-        val estadoPrevio = _uiState.value ?: InicioUiState()
-        _uiState.value = estadoPrevio.copy(
-            ingresosMes = ingresos,
-            porcentajeAlDia = pctAlDia,
-            porcentajeMora = pctMora,
-            isLoading = false
-        )
+                ClientePrestamosGrupo(
+                    clienteId = primero.clienteId,
+                    clienteNombre = primero.clienteNombre,
+                    clienteDui = primero.clienteDui,
+                    clienteTelefono = primero.clienteTelefono,
+                    prestamos = listaCliente,
+                    montoTotalAcumulado = listaCliente.sumOf { it.montoTotal },
+                    saldoPendienteAcumulado = listaCliente.sumOf { it.saldoPendiente },
+                    cuotasPagadasTotales = listaCliente.sumOf { it.cuotasPagadas },
+                    cuotasTotalesAcumuladas = listaCliente.sumOf { it.cuotasTotales },
+                    estadoPrincipal = estadoPrioritario
+                )
+            }
+
+        return when (ordenActual) {
+            "Más antiguos" -> grupos.sortedBy { it.prestamos.minOfOrNull { p -> p.fechaInicioTexto } }
+            "Mayor monto" -> grupos.sortedByDescending { it.montoTotalAcumulado }
+            else -> grupos.sortedByDescending { it.prestamos.maxOfOrNull { p -> p.fechaInicioTexto } }
+        }
     }
 
     private fun actualizarEstadoPaginado() {
-        val total = todosLosPrestamos.size
-        val totalPaginas = ceil(total.toDouble() / itemsPorPagina).toInt().coerceAtLeast(1)
+        val gruposOrdenados = agruparPrestamosPorCliente()
+        val totalGrupos = gruposOrdenados.size
+        val totalPaginas = ceil(totalGrupos.toDouble() / itemsPorPagina).toInt().coerceAtLeast(1)
 
         val inicio = (paginaActual - 1) * itemsPorPagina
-        val fin = (inicio + itemsPorPagina).coerceAtMost(total)
+        val fin = (inicio + itemsPorPagina).coerceAtMost(totalGrupos)
 
-        val sublista = if (total > 0 && inicio < total) {
-            todosLosPrestamos.subList(inicio, fin)
+        val sublista = if (totalGrupos > 0 && inicio < totalGrupos) {
+            gruposOrdenados.subList(inicio, fin)
         } else {
             emptyList()
         }
 
         val estadoActual = _uiState.value ?: InicioUiState()
         _uiState.value = estadoActual.copy(
-            prestamosRecientesPagina = sublista,
-            totalPrestamos = total,
+            gruposClientesPagina = sublista,
+            totalPrestamos = totalGrupos,
             paginaActual = paginaActual,
             totalPaginas = totalPaginas,
-            rangoInicio = if (total > 0) inicio + 1 else 0,
-            rangoFin = fin
+            rangoInicio = if (totalGrupos > 0) inicio + 1 else 0,
+            rangoFin = fin,
+            criterioOrden = ordenActual
         )
     }
 }

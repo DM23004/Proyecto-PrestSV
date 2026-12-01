@@ -34,8 +34,18 @@ class PagosViewModel : ViewModel() {
                 val userDb = userRes.data?.users?.firstOrNull() ?: return@launch
                 adminUuid = userDb.id
 
+                // 1. Obtener IDs de clientes inactivos para ocultar sus registros
+                val clientesRes = connector.getClientesByAdmin.ref(adminId = userDb.id).execute()
+                val clientesInactivosIds = clientesRes.data?.clientes
+                    ?.filter { it.estadoGeneral.trim().equals("Inactivo", ignoreCase = true) }
+                    ?.map { it.id }
+                    ?.toSet() ?: emptySet()
+
+                // 2. Obtener préstamos excluyendo los de clientes inactivos
                 val prestamosRes = connector.getPrestamosDashboard.ref(adminId = userDb.id).execute()
-                val listaPrestamos = prestamosRes.data?.prestamos ?: emptyList()
+                val listaPrestamos = prestamosRes.data?.prestamos?.filter { p ->
+                    p.cliente.id !in clientesInactivosIds
+                } ?: emptyList()
 
                 val activos = listaPrestamos
                     .filter { p -> p.estado.uppercase() != "FINALIZADO" && p.saldoPendiente > 0.01 }
@@ -121,11 +131,16 @@ class PagosViewModel : ViewModel() {
             try {
                 val nuevaCuotaNum = seleccion.cuotasPagadas + 1
                 val nuevoSaldo = (seleccion.saldoPendiente - monto).coerceAtLeast(0.0)
+
+                // Determinar si el préstamo debe finalizarse
                 val nuevoEstadoPrestamo = if (nuevaCuotaNum >= seleccion.plazoMeses || nuevoSaldo <= 0.01) {
                     "FINALIZADO"
                 } else {
                     "AL_DIA"
                 }
+
+                val cuotasFinales = if (nuevoEstadoPrestamo == "FINALIZADO") seleccion.plazoMeses else nuevaCuotaNum
+                val saldoFinal = if (nuevoEstadoPrestamo == "FINALIZADO") 0.0 else nuevoSaldo
 
                 val varsPago = RegistrarPagoMutation.Variables(
                     adminId = adminId,
@@ -133,15 +148,15 @@ class PagosViewModel : ViewModel() {
                     clienteId = seleccion.clienteId,
                     montoPagado = monto + mora,
                     cargoMoraPagado = OptionalVariable.Value(mora),
-                    tipoPago = if (mora > 0) "Cuota $nuevaCuotaNum + Mora" else "Cuota $nuevaCuotaNum",
+                    tipoPago = if (mora > 0) "Cuota $cuotasFinales + Mora" else "Cuota $cuotasFinales",
                     fechaPago = Timestamp.now()
                 )
                 connector.registrarPago.ref(varsPago).execute()
 
                 val varsActualizar = ActualizarSaldoPrestamoMutation.Variables(
                     id = seleccion.prestamoId,
-                    saldoPendiente = if (nuevoEstadoPrestamo == "FINALIZADO") 0.0 else nuevoSaldo,
-                    cuotasPagadas = nuevaCuotaNum,
+                    saldoPendiente = saldoFinal,
+                    cuotasPagadas = cuotasFinales,
                     estado = nuevoEstadoPrestamo
                 )
                 connector.actualizarSaldoPrestamo.ref(varsActualizar).execute()
@@ -183,14 +198,14 @@ class PagosViewModel : ViewModel() {
             val ultimaFecha = listaDePagos.maxOf { it.fecha }
 
             val gruposPrestamos = listaDePagos.groupBy { it.prestamoId }
-                .entries.mapIndexed { index, entry ->
+                .entries.map { entry ->
                     val pId = entry.key
                     val pagosDelPrestamo = entry.value.sortedBy { it.fecha }
                     val info = prestamoInfoMap[pId]
                     val montoTotal = info?.first ?: 0.0
                     val plazo = info?.second ?: pagosDelPrestamo.size
                     val estado = info?.third ?: "FINALIZADO"
-                    val tituloP = info?.fourth ?: "Préstamo #${index + 1}"
+                    val tituloP = info?.fourth ?: "Préstamo"
 
                     PrestamoHistorialGroup(
                         prestamoId = pId,
@@ -200,6 +215,8 @@ class PagosViewModel : ViewModel() {
                         estado = estado,
                         pagos = pagosDelPrestamo
                     )
+                }.sortedBy {
+                    it.tituloPrestamo.substringAfter("#").toIntOrNull() ?: Int.MAX_VALUE
                 }
 
             ClientePagoSummary(

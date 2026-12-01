@@ -88,7 +88,7 @@
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardFiltroPrestamo"
         android:layout_width="wrap_content"
-        android:layout_height="32dp"
+        android:layout_height="34dp"
         android:layout_marginEnd="20dp"
         app:cardBackgroundColor="@color/surface"
         app:cardCornerRadius="8dp"
@@ -102,14 +102,13 @@
         <LinearLayout
             android:id="@+id/btnFiltroEstadoPrestamo"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:background="@drawable/bg_spinner_border"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="8dp">
+            android:paddingHorizontal="12dp">
 
             <TextView
                 android:id="@+id/tvFiltroEstadoPrestamo"
@@ -163,9 +162,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:clipToPadding="false"
+                    android:overScrollMode="never"
                     android:paddingTop="8dp"
-                    android:paddingBottom="8dp"
-                    android:overScrollMode="never" />
+                    android:paddingBottom="8dp" />
 
                 <!-- Estado Vacío -->
                 <LinearLayout
@@ -209,62 +208,91 @@
                 android:layout_height="1dp"
                 android:background="@color/card_stroke" />
 
-            <!-- Paginación -->
+            <!-- Paginación con 3 Botones -->
             <LinearLayout
                 android:id="@+id/paginationContainerPrestamos"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="52dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp">
 
+                <!-- Botón Anterior (<) -->
                 <TextView
                     android:id="@+id/btnAnteriorPrestamo"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:background="@drawable/bg_page_inactive"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center"
                     android:text="&lt;"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
+                <!-- Botón Página 1 (Activo por defecto) -->
                 <TextView
                     android:id="@+id/tvPagina1Prestamo"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/bg_page_active"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center"
                     android:text="1"
-                    android:textColor="@color/white"
+                    android:textColor="@color/on_primary_text"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
+                <!-- Botón Página 2 -->
                 <TextView
                     android:id="@+id/tvPagina2Prestamo"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/bg_page_inactive"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center"
                     android:text="2"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
 
+                <!-- Botón Página 3 -->
+                <TextView
+                    android:id="@+id/tvPagina3Prestamo"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_page_inactive"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="3"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <!-- Botón Siguiente (>) -->
                 <TextView
                     android:id="@+id/btnSiguientePrestamo"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginStart="5dp"
                     android:background="@drawable/bg_page_inactive"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center"
                     android:text="&gt;"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
+                <!-- Texto de paginación al centro -->
                 <TextView
                     android:id="@+id/tvMostrandoPrestamo"
                     android:layout_width="0dp"
@@ -277,7 +305,7 @@
                     android:textSize="11sp" />
 
                 <Space
-                    android:layout_width="60dp"
+                    android:layout_width="56dp"
                     android:layout_height="match_parent" />
             </LinearLayout>
         </LinearLayout>
@@ -296,6 +324,6 @@
         app:elevation="6dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:tint="@color/white" />
+        app:tint="@color/on_primary_text" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

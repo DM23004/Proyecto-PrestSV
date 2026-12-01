@@ -11,6 +11,8 @@ import androidx.fragment.app.viewModels
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.ues.prestsv.R
 import com.ues.prestsv.databinding.FragmentInicioBinding
+import com.ues.prestsv.prestamos.PrestamosAdapter
+import com.ues.prestsv.prestamos.PrestamosClienteDialogFragment
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -39,7 +41,7 @@ class InicioFragment : Fragment() {
         binding.tvFechaHeader.text = formatoFecha.format(Date()).replaceFirstChar { it.uppercase() }
 
         setupRecyclerView()
-        setupFiltroOrden()
+        setupFiltroOrdenDirecto()
         setupPaginacionListeners()
         setupObservers()
 
@@ -47,31 +49,24 @@ class InicioFragment : Fragment() {
     }
 
     private fun setupRecyclerView() {
-        prestamosAdapter = PrestamosAdapter()
+        // Reutiliza el adaptador agrupado de clientes de Préstamos
+        prestamosAdapter = PrestamosAdapter(emptyList()) { grupoCliente ->
+            val dialog = PrestamosClienteDialogFragment.newInstance(grupoCliente)
+            dialog.setOnPrestamoActualizadoListener {
+                viewModel.cargarDatosDashboard()
+            }
+            dialog.show(parentFragmentManager, PrestamosClienteDialogFragment.TAG)
+        }
         binding.rvPrestamosRecientes.apply {
             layoutManager = LinearLayoutManager(context)
             adapter = prestamosAdapter
         }
     }
 
-    private fun setupFiltroOrden() {
-        val opciones = listOf("Más recientes", "Más antiguos", "Mayor monto")
-
-        binding.btnFiltroOrden.setOnClickListener { view ->
-            val popup = androidx.appcompat.widget.PopupMenu(requireContext(), view)
-
-            opciones.forEach { opcion ->
-                popup.menu.add(opcion)
-            }
-
-            popup.setOnMenuItemClickListener { menuItem ->
-                val opcionSeleccionada = menuItem.title.toString()
-                binding.btnFiltroOrden.text = "$opcionSeleccionada ⇅"
-                viewModel.aplicarOrden(opcionSeleccionada)
-                true
-            }
-
-            popup.show()
+    private fun setupFiltroOrdenDirecto() {
+        // Al tocar el botón cambia directamente de criterio sin abrir menús flotantes
+        binding.btnFiltroOrden.setOnClickListener {
+            viewModel.ciclarOrden()
         }
     }
 
@@ -118,6 +113,9 @@ class InicioFragment : Fragment() {
             mora = state.porcentajeMora.toFloat()
         )
 
+        // Actualizar texto del botón de orden con la flecha
+        binding.btnFiltroOrden.text = "${state.criterioOrden} ⇅"
+
         if (state.totalPrestamos == 0) {
             binding.rvPrestamosRecientes.visibility = View.GONE
             binding.layoutPaginacion.visibility = View.GONE
@@ -127,7 +125,7 @@ class InicioFragment : Fragment() {
             binding.layoutPaginacion.visibility = View.VISIBLE
             binding.layoutEmptyState.visibility = View.GONE
 
-            prestamosAdapter.submitList(state.prestamosRecientesPagina)
+            prestamosAdapter.actualizarLista(state.gruposClientesPagina)
 
             binding.tvRangoPaginacion.text =
                 "Mostrando ${state.rangoInicio} - ${state.rangoFin} de ${state.totalPrestamos}"
@@ -137,7 +135,6 @@ class InicioFragment : Fragment() {
     }
 
     private fun actualizarBotonesPaginacion(paginaActual: Int, totalPaginas: Int) {
-        // Calculamos el bloque de 3 páginas a mostrar (ej. 1-2-3, o 2-3-4 si avanza más allá de 3)
         val paginaInicio = when {
             totalPaginas <= 3 -> 1
             paginaActual <= 2 -> 1
@@ -157,7 +154,6 @@ class InicioFragment : Fragment() {
             aplicarEstiloBotonPagina(textView, esActiva, existePagina)
         }
 
-        // Estado visual de los botones < y >
         val puedeAnterior = paginaActual > 1
         val puedeSiguiente = paginaActual < totalPaginas
 

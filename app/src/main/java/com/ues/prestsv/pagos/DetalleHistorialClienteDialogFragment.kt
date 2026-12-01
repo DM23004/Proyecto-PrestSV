@@ -22,12 +22,16 @@ class DetalleHistorialClienteDialogFragment(
     private val formatoMoneda = NumberFormat.getCurrencyInstance(Locale.US)
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
+        dialog?.window?.setBackgroundDrawableResource(android.R.color.transparent)
         return inflater.inflate(R.layout.dialog_historial_pago_cliente, container, false)
     }
 
     override fun onStart() {
         super.onStart()
-        dialog?.window?.setLayout((resources.displayMetrics.widthPixels * 0.94).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog?.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.92).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -45,7 +49,6 @@ class DetalleHistorialClienteDialogFragment(
         tvDui.text = "DUI: ${clienteSummary.clienteDui}"
         tvTotal.text = formatoMoneda.format(clienteSummary.totalPagadoAcumulado)
 
-        // Configurar adaptador de Tarjetas por Préstamo
         val adapter = PrestamoGroupAdapter(
             context = requireContext(),
             clienteNombre = clienteSummary.clienteNombre,

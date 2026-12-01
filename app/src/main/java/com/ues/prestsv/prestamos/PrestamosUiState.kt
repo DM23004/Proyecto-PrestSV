@@ -19,11 +19,25 @@ data class PrestamoItem(
     val estado: String // "Al día", "En mora", "Finalizado"
 )
 
+data class ClientePrestamosGrupo(
+    val clienteId: String,
+    val clienteNombre: String,
+    val clienteDui: String,
+    val clienteTelefono: String,
+    val prestamos: List<PrestamoItem>,
+    val montoTotalAcumulado: Double,
+    val saldoPendienteAcumulado: Double,
+    val cuotasPagadasTotales: Int,
+    val cuotasTotalesAcumuladas: Int,
+    val estadoPrincipal: String
+)
+
 data class PrestamosUiState(
     val isLoading: Boolean = false,
     val adminId: UUID? = null,
     val prestamos: List<PrestamoItem> = emptyList(),
-    val prestamosFiltrados: List<PrestamoItem> = emptyList(),
+    val gruposClientesTotal: Int = 0,
+    val gruposFiltrados: List<ClientePrestamosGrupo> = emptyList(),
     val paginaActual: Int = 1,
     val elementosPorPagina: Int = 10,
     val totalPaginas: Int = 1,

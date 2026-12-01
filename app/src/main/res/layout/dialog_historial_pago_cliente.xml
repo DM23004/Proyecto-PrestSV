@@ -63,39 +63,57 @@
             android:layout_marginVertical="12dp"
             android:background="@color/card_stroke" />
 
-        <!-- RecyclerView de Tarjetas de Préstamos -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/recyclerDetalleCliente"
-            android:layout_width="match_parent"
-            android:layout_height="320dp"
-            android:overScrollMode="never" />
-
-        <!-- Total Histórico Acumulado -->
-        <LinearLayout
+        <!-- RecyclerView con altura máxima adaptativa -->
+        <androidx.core.widget.NestedScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:background="@color/ps_chip"
-            android:padding="12dp">
+            android:maxHeight="360dp"
+            android:overScrollMode="never">
 
-            <TextView
-                android:layout_width="0dp"
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerDetalleCliente"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Gran Total Abonado (Todos los préstamos):"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:nestedScrollingEnabled="false" />
+        </androidx.core.widget.NestedScrollView>
 
-            <TextView
-                android:id="@+id/tvDialogTotalAbonado"
-                android:layout_width="wrap_content"
+        <!-- Total Histórico Acumulado con Tarjeta Redondeada -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            app:cardBackgroundColor="@color/ps_chip"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/card_stroke"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="$0.00"
-                android:textColor="@color/success_text"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Gran Total Abonado:"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvDialogTotalAbonado"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="$0.00"
+                    android:textColor="@color/success_text"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <!-- Botones de Exportar Todo el Historial del Cliente -->
         <LinearLayout

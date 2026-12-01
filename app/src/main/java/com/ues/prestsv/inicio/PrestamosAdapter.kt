@@ -1,15 +1,21 @@
 package com.ues.prestsv.inicio
 
-import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
+import com.ues.prestsv.R
 import com.ues.prestsv.databinding.ItemPrestamoRecienteBinding
+import com.ues.prestsv.prestamos.ClientePrestamosGrupo
+import java.text.NumberFormat
 import java.util.Locale
 
 class PrestamosAdapter(
-    private var prestamos: List<PrestamoReciente> = emptyList()
+    private var grupos: List<ClientePrestamosGrupo> = emptyList(),
+    private val onGrupoClick: (ClientePrestamosGrupo) -> Unit = {}
 ) : RecyclerView.Adapter<PrestamosAdapter.ViewHolder>() {
+
+    private val formatoMoneda = NumberFormat.getCurrencyInstance(Locale.US)
 
     class ViewHolder(val binding: ItemPrestamoRecienteBinding) :
         RecyclerView.ViewHolder(binding.root)
@@ -24,28 +30,57 @@ class PrestamosAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        val item = prestamos[position]
-        with(holder.binding) {
-            tvClienteNombre.text = item.clienteNombre
-            tvFecha.text = item.fecha
-            tvMonto.text = String.format(Locale.US, "$%,.2f", item.monto)
+        val grupo = grupos[position]
+        val context = holder.itemView.context
 
-            if (item.enMora) {
-                tvEstadoBadge.text = "En Mora"
-                tvEstadoBadge.setTextColor(Color.parseColor("#991B1B"))
-                tvEstadoBadge.setBackgroundColor(Color.parseColor("#FEE2E2"))
+        with(holder.binding) {
+            tvClienteNombre.text = grupo.clienteNombre
+            tvFecha.text = if (grupo.prestamos.size == 1) {
+                "1 préstamo • Cuota ${grupo.cuotasPagadasTotales} de ${grupo.cuotasTotalesAcumuladas}"
             } else {
-                tvEstadoBadge.text = "Al día"
-                tvEstadoBadge.setTextColor(Color.parseColor("#166534"))
-                tvEstadoBadge.setBackgroundColor(Color.parseColor("#DCFCE7"))
+                "${grupo.prestamos.size} préstamos • Cuotas ${grupo.cuotasPagadasTotales} de ${grupo.cuotasTotalesAcumuladas}"
+            }
+            tvMonto.text = formatoMoneda.format(grupo.montoTotalAcumulado)
+
+            // Cálculo del porcentaje de progreso global del cliente
+            val progreso = if (grupo.cuotasTotalesAcumuladas > 0) {
+                ((grupo.cuotasPagadasTotales.toFloat() / grupo.cuotasTotalesAcumuladas) * 100).toInt()
+            } else 0
+
+            // Si tu ItemPrestamoRecienteBinding tiene la barra de progreso, la actualizamos:
+            // pbProgresoPrestamo.progress = progreso
+
+            tvEstadoBadge.text = grupo.estadoPrincipal
+            when (grupo.estadoPrincipal.lowercase(Locale.ROOT)) {
+                "en mora" -> {
+                    tvEstadoBadge.setBackgroundResource(R.drawable.bg_status_en_mora)
+                    tvEstadoBadge.setTextColor(ContextCompat.getColor(context, R.color.error_text))
+                }
+                "finalizado" -> {
+                    tvEstadoBadge.setBackgroundResource(R.drawable.bg_status_inactivo)
+                    tvEstadoBadge.setTextColor(ContextCompat.getColor(context, R.color.badge_role_text))
+                }
+                else -> {
+                    tvEstadoBadge.setBackgroundResource(R.drawable.bg_status_al_dia)
+                    tvEstadoBadge.setTextColor(ContextCompat.getColor(context, R.color.success_text))
+                }
+            }
+
+            root.setOnClickListener {
+                onGrupoClick(grupo)
             }
         }
     }
 
-    override fun getItemCount(): Int = prestamos.size
+    override fun getItemCount(): Int = grupos.size
 
-    fun submitList(newList: List<PrestamoReciente>) {
-        prestamos = newList
+    fun actualizarLista(nuevaLista: List<ClientePrestamosGrupo>) {
+        grupos = nuevaLista
         notifyDataSetChanged()
+    }
+
+    // Método de compatibilidad por si en InicioFragment llamas a submitList
+    fun submitList(nuevaLista: List<ClientePrestamosGrupo>) {
+        actualizarLista(nuevaLista)
     }
 }

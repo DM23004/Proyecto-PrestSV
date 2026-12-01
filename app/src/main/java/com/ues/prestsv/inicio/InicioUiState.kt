@@ -1,23 +1,18 @@
 package com.ues.prestsv.inicio
 
-data class PrestamoReciente(
-    val id: String,
-    val clienteNombre: String,
-    val fecha: String,
-    val monto: Double,
-    val enMora: Boolean
-)
+import com.ues.prestsv.prestamos.ClientePrestamosGrupo
 
 data class InicioUiState(
     val ingresosMes: Double = 0.0,
     val porcentajeComparativa: Double? = null,
     val porcentajeAlDia: Int = 0,
     val porcentajeMora: Int = 0,
-    val prestamosRecientesPagina: List<PrestamoReciente> = emptyList(),
+    val gruposClientesPagina: List<ClientePrestamosGrupo> = emptyList(),
     val totalPrestamos: Int = 0,
     val paginaActual: Int = 1,
     val totalPaginas: Int = 1,
     val rangoInicio: Int = 0,
     val rangoFin: Int = 0,
-    val isLoading: Boolean = false
+    val isLoading: Boolean = false,
+    val criterioOrden: String = "Más recientes" // Criterio actual para el ciclo directo
 )

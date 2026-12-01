@@ -50,48 +50,24 @@ class ClienteAdapter(
 
         holder.iniciales.text = obtenerIniciales(cliente.nombreCompleto)
 
-        when (cliente.estadoGeneral.lowercase()) {
+        val ctx = holder.itemView.context
+        val estadoLimpio = cliente.estadoGeneral.trim().lowercase()
 
-            "al día",
-            "al dia",
-            "activo" -> {
-
-                holder.estado.text = "Al día"
-                holder.estado.setTextColor(
-                    holder.itemView.context.getColor(
-                        android.R.color.holo_green_dark
-                    )
-                )
-                holder.estado.setBackgroundResource(
-                    R.drawable.bg_status_success
-                )
-            }
-
-            "en mora",
-            "mora" -> {
-
-                holder.estado.text = "En Mora"
-                holder.estado.setTextColor(
-                    holder.itemView.context.getColor(
-                        android.R.color.holo_red_dark
-                    )
-                )
-                holder.estado.setBackgroundResource(
-                    R.drawable.bg_status_warning
-                )
-            }
-
-            else -> {
-
+        when {
+            estadoLimpio.contains("inactivo") -> {
                 holder.estado.text = "Inactivo"
-                holder.estado.setTextColor(
-                    holder.itemView.context.getColor(
-                        android.R.color.holo_blue_dark
-                    )
-                )
-                holder.estado.setBackgroundResource(
-                    R.drawable.bg_status_inactive
-                )
+                holder.estado.setTextColor(ctx.getColor(R.color.badge_role_text))
+                holder.estado.setBackgroundResource(R.drawable.bg_status_inactivo)
+            }
+            estadoLimpio.contains("mora") -> {
+                holder.estado.text = "En mora"
+                holder.estado.setTextColor(ctx.getColor(R.color.error_text))
+                holder.estado.setBackgroundResource(R.drawable.bg_status_en_mora)
+            }
+            else -> {
+                holder.estado.text = "Al día"
+                holder.estado.setTextColor(ctx.getColor(R.color.success_text))
+                holder.estado.setBackgroundResource(R.drawable.bg_status_al_dia)
             }
         }
 

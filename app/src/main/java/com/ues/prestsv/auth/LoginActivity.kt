@@ -1,5 +1,6 @@
 package com.ues.prestsv.auth
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
@@ -12,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
@@ -30,6 +32,14 @@ class LoginActivity : AppCompatActivity() {
     private var isLoggingIn = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 1. Aplicar tema guardado localmente antes de cargar las vistas
+        val prefs = getSharedPreferences("prestsv_prefs", Context.MODE_PRIVATE)
+        when (prefs.getString("modo_tema", "sistema")) {
+            "claro" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+            "oscuro" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        }
+
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -108,7 +118,6 @@ class LoginActivity : AppCompatActivity() {
                         return@addOnCompleteListener
                     }
 
-                    // Se permite ingresar sin requerir verificación por correo
                     usuario.reload().addOnCompleteListener {
                         val usuarioActual = auth.currentUser ?: usuario
                         validarUsuarioEnDataConnect(usuarioActual, btnAccionPrincipal)
@@ -138,9 +147,6 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    // =========================================================
-    // VALIDAR USER EN DATA CONNECT
-    // =========================================================
     private fun validarUsuarioEnDataConnect(
         usuario: FirebaseUser,
         boton: Button
@@ -157,7 +163,6 @@ class LoginActivity : AppCompatActivity() {
                     return@launch
                 }
 
-                // Validar rol de manera segura
                 val rol = userData.rol.trim().uppercase()
                 if (rol != "ADMIN") {
                     auth.signOut()
@@ -179,18 +184,12 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    // =========================================================
-    // ABRIR DASHBOARD
-    // =========================================================
     private fun abrirDashboard(usuario: FirebaseUser) {
         val intent = Intent(this, DashboardActivity::class.java)
         startActivity(intent)
         finish()
     }
 
-    // =========================================================
-    // ERROR DE LOGIN
-    // =========================================================
     private fun mostrarErrorLogin(exception: Exception?) {
         val detalle = exception?.localizedMessage ?: "Verifica tus credenciales."
         Toast.makeText(
@@ -200,33 +199,21 @@ class LoginActivity : AppCompatActivity() {
         ).show()
     }
 
-    // =========================================================
-    // HABILITAR LOGIN
-    // =========================================================
     private fun habilitarLogin(boton: Button) {
         isLoggingIn = false
         cambiarEstadoBoton(boton, true)
     }
 
-    // =========================================================
-    // ERROR Y HABILITAR LOGIN
-    // =========================================================
     private fun finalizarLoginConError(boton: Button, mensaje: String) {
         habilitarLogin(boton)
         Toast.makeText(this, mensaje, Toast.LENGTH_LONG).show()
     }
 
-    // =========================================================
-    // ESTADO DEL BOTÓN
-    // =========================================================
     private fun cambiarEstadoBoton(boton: Button, habilitado: Boolean) {
         boton.isEnabled = habilitado
         boton.alpha = if (habilitado) 1f else 0.6f
     }
 
-    // =========================================================
-    // SESIÓN YA EXISTENTE
-    // =========================================================
     override fun onStart() {
         super.onStart()
 

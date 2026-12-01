@@ -7,7 +7,6 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
@@ -48,7 +47,9 @@ class ClientesFragment : Fragment() {
     private var todosLosClientes = emptyList<Cliente>()
     private var clientesFiltrados = emptyList<Cliente>()
 
-    private var estadoFiltroSeleccionado = "Todos"
+    // Ciclo de filtros: Todos -> Al día -> En mora -> Inactivo -> Todos
+    private val estadosCiclo = listOf("Todos", "Al día", "En mora", "Inactivo")
+    private var indiceFiltroActual = 0
     private var paginaActual = 1
 
     companion object {
@@ -102,7 +103,6 @@ class ClientesFragment : Fragment() {
 
     private fun mostrarNotificacionEstilizada(mensaje: String) {
         val vistaRaiz = view ?: return
-
         Snackbar.make(vistaRaiz, mensaje, Snackbar.LENGTH_LONG)
             .setAnchorView(fabAgregar)
             .setBackgroundTint(ContextCompat.getColor(requireContext(), R.color.primary))
@@ -130,7 +130,6 @@ class ClientesFragment : Fragment() {
         adapter = ClienteAdapter(emptyList()) { cliente ->
             mostrarDetalleClienteDialog(cliente)
         }
-
         recyclerClientes.layoutManager = LinearLayoutManager(requireContext())
         recyclerClientes.adapter = adapter
     }
@@ -140,43 +139,33 @@ class ClientesFragment : Fragment() {
             aplicarFiltros()
         }
 
-        btnFiltroEstado.setOnClickListener { view ->
-            mostrarMenuFiltroEstado(view)
-        }
-    }
-
-    private fun mostrarMenuFiltroEstado(view: View) {
-        val popup = PopupMenu(requireContext(), view)
-        popup.menu.add("Todos")
-        popup.menu.add("Al día")
-        popup.menu.add("En mora")
-        popup.menu.add("Inactivo")
-
-        popup.setOnMenuItemClickListener { item ->
-            estadoFiltroSeleccionado = item.title.toString()
-            tvFiltroEstado.text = estadoFiltroSeleccionado
+        // Filtro por ciclo directo al tocar (sin abrir menús)
+        btnFiltroEstado.setOnClickListener {
+            indiceFiltroActual = (indiceFiltroActual + 1) % estadosCiclo.size
+            tvFiltroEstado.text = "${estadosCiclo[indiceFiltroActual]} ⇅"
             aplicarFiltros()
-            true
         }
-        popup.show()
+        tvFiltroEstado.text = "Todos ⇅"
     }
 
     private fun aplicarFiltros() {
         val busqueda = etBuscarCliente.text?.toString()?.trim()?.lowercase().orEmpty()
+        val filtroSeleccionado = estadosCiclo[indiceFiltroActual]
 
         clientesFiltrados = todosLosClientes.filter { cliente ->
-            val estadoCliente = cliente.estadoGeneral.lowercase()
+            val estadoCliente = cliente.estadoGeneral.trim().lowercase()
+            val esInactivo = estadoCliente.contains("inactivo")
 
             val coincideTexto = busqueda.isEmpty() ||
                     cliente.nombreCompleto.lowercase().contains(busqueda) ||
                     cliente.dui.lowercase().contains(busqueda) ||
                     cliente.telefono.lowercase().contains(busqueda)
 
-            val coincideEstado = when (estadoFiltroSeleccionado) {
-                "Al día" -> estadoCliente.contains("día") || estadoCliente.contains("dia")
-                "En mora" -> estadoCliente.contains("mora")
-                "Inactivo" -> estadoCliente.contains("inactivo")
-                else -> !estadoCliente.contains("inactivo")
+            val coincideEstado = when (filtroSeleccionado) {
+                "Al día" -> !esInactivo && (estadoCliente.contains("día") || estadoCliente.contains("dia") || estadoCliente == "activo")
+                "En mora" -> !esInactivo && estadoCliente.contains("mora")
+                "Inactivo" -> esInactivo
+                else -> !esInactivo // En "Todos" oculta los inactivos
             }
 
             coincideTexto && coincideEstado
@@ -224,7 +213,6 @@ class ClientesFragment : Fragment() {
 
     private fun cargarClientes() {
         val usuario = auth.currentUser
-
         if (usuario == null) {
             mostrarMensaje("No hay una sesión activa.")
             return
@@ -283,7 +271,6 @@ class ClientesFragment : Fragment() {
         }
 
         val totalPaginas = calcularTotalPaginas()
-
         tvMostrando.text = if (clientesFiltrados.isEmpty()) {
             "Mostrando 0 - 0 de 0"
         } else {
