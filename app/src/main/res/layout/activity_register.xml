@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:fitsSystemWindows="true"
+    android:scrollbars="none"
+    android:background="@color/ps_bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="32dp"
+        android:paddingBottom="24dp"
+        android:gravity="center_horizontal">
+
+        <!-- Logo ($) -->
+        <ImageView
+            android:id="@+id/logoImageView"
+            android:layout_width="80dp"
+            android:layout_height="80dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_logo_icon"
+            android:src="@drawable/ic_dollar_icon"
+            android:padding="20dp"
+            app:tint="@color/ps_on_primary" />
+
+        <!-- Título Principal -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="PrestSV"
+            android:textSize="28sp"
+            android:textStyle="bold"
+            android:textColor="@color/ps_accent"
+            android:layout_marginBottom="4dp"/>
+
+        <!-- Subtítulo -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Gestión de Préstamos Personales"
+            android:textSize="14sp"
+            android:textColor="@color/ps_text_secondary"
+            android:layout_marginBottom="24dp"/>
+
+        <!-- Contenedor de Pestañas (Login / Register) -->
+        <LinearLayout
+            android:id="@+id/tabsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:orientation="horizontal"
+            android:background="@drawable/bg_tabs_container"
+            android:padding="2dp"
+            android:layout_marginBottom="24dp">
+
+            <!-- Pestaña Iniciar Sesión (Inactiva) -->
+            <TextView
+                android:id="@+id/tabLogin"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="Iniciar Sesión"
+                android:gravity="center"
+                android:textColor="@color/ps_text_secondary"
+                android:textStyle="normal"
+                android:background="@android:color/transparent" />
+
+            <!-- Pestaña Registrarse (Activa) -->
+            <TextView
+                android:id="@+id/tabRegister"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="Registrarse"
+                android:gravity="center"
+                android:textColor="@color/ps_on_primary"
+                android:textStyle="bold"
+                android:background="@drawable/bg_tab_active" />
+        </LinearLayout>
+
+        <!-- Sección Nombre Completo -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Nombre Completo"
+            android:textStyle="bold"
+            android:textColor="@color/ps_text_primary"
+            android:textSize="14sp"
+            android:layout_marginBottom="8dp"/>
+
+        <EditText
+            android:id="@+id/etNombreInput"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:hint="Ej. Juan Pérez"
+            android:inputType="textPersonName"
+            android:padding="16dp"
+            android:background="@drawable/bg_rounded_edittext"
+            android:textColorHint="@color/ps_text_hint"
+            android:layout_marginBottom="16dp"/>
+
+        <!-- Sección Correo Electrónico -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Correo Electrónico"
+            android:textStyle="bold"
+            android:textColor="@color/ps_text_primary"
+            android:textSize="14sp"
+            android:layout_marginBottom="8dp"/>
+
+        <EditText
+            android:id="@+id/etCorreoInput"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:hint="admin@prestsv.com"
+            android:inputType="textEmailAddress"
+            android:padding="16dp"
+            android:background="@drawable/bg_rounded_edittext"
+            android:textColorHint="@color/ps_text_hint"
+            android:layout_marginBottom="16dp"/>
+
+        <!-- Sección Contraseña -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Contraseña"
+            android:textStyle="bold"
+            android:textColor="@color/ps_text_primary"
+            android:textSize="14sp"
+            android:layout_marginBottom="8dp"/>
+
+        <!-- Contenedor con icono de ojo -->
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:background="@drawable/bg_rounded_edittext"
+            android:layout_marginBottom="24dp">
+
+            <EditText
+                android:id="@+id/etContrasenaInput"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:hint="••••••••••••"
+                android:inputType="textPassword"
+                android:paddingStart="16dp"
+                android:paddingEnd="48dp"
+                android:background="@android:color/transparent"
+                android:textColorHint="@color/ps_text_hint" />
+
+            <ImageView
+                android:id="@+id/ivPasswordToggle"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:layout_marginEnd="16dp"
+                android:src="@drawable/ic_eye_icon"
+                app:tint="@color/ps_text_secondary" />
+        </RelativeLayout>
+
+        <!-- Botón Principal -->
+        <Button
+            android:id="@+id/btnAccionPrincipal"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:text="CREAR CUENTA NUEVA"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="@color/ps_on_primary"
+            android:background="@drawable/bg_primary_button"
+            app:backgroundTint="@null"
+            android:layout_marginBottom="16dp"/>
+
+        <!-- Divisor ("O continuar con") -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="16dp">
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:background="@color/ps_stroke"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="O registrarse con"
+                android:textSize="12sp"
+                android:textColor="@color/ps_text_secondary"
+                android:layout_marginHorizontal="8dp"/>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1"
+                android:background="@color/ps_stroke"/>
+        </LinearLayout>
+
+        <!-- Botón de Google -->
+        <LinearLayout
+            android:id="@+id/btnGoogle"
+            android:layout_width="match_parent"
+            android:layout_height="55dp"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:background="@drawable/bg_rounded_edittext"
+            android:clickable="true"
+            android:focusable="true"
+            android:layout_marginBottom="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="G "
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="#DB4437"/>
+
+            <TextView
+                android:id="@+id/tvGoogleText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Registrarse con Google"
+                android:textColor="@color/ps_text_primary"
+                android:textStyle="bold"
+                android:layout_marginStart="8dp"/>
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="purple_200">#FFBB86FC</color>
+    <color name="purple_500">#FF6200EE</color>
+    <color name="purple_700">#FF3700B3</color>
+    <color name="teal_200">#FF03DAC5</color>
+    <color name="teal_700">#FF018786</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <!-- Paleta PrestSV (claro) -->
+    <color name="ps_bg">#F8FAFC</color>
+    <color name="ps_surface">#FFFFFF</color>
+    <color name="ps_surface_alt">#F1F5F9</color>
+    <color name="ps_stroke">#E2E8F0</color>
+    <color name="ps_stroke_strong">#CBD5E1</color>
+    <color name="ps_chip">#F1F5F9</color>
+    <color name="ps_text_primary">#0F172A</color>
+    <color name="ps_text_body">#475569</color>
+    <color name="ps_text_secondary">#64748B</color>
+    <color name="ps_text_hint">#94A3B8</color>
+    <color name="ps_accent">#1E3A8A</color>
+    <color name="ps_accent_stroke">#93C5FD</color>
+    <color name="ps_primary">#1E3A8A</color>
+    <color name="ps_on_primary">#FFFFFF</color>
+    <color name="ps_danger">#DC2626</color>
+    <color name="ps_danger_text">#991B1B</color>
+    <color name="ps_danger_bg">#FEE2E2</color>
+    <color name="ps_danger_stroke">#FCA5A5</color>
+    <color name="ps_success">#059669</color>
+    <color name="ps_success_text">#15803D</color>
+    <color name="ps_success_bg">#DCFCE7</color>
+    <color name="ps_success_stroke">#86EFAC</color>
+    <color name="ps_info_text">#0369A1</color>
+    <color name="ps_info_bg">#E0F2FE</color>
+</resources>

@@ -1,0 +1,19 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Sin ActionBar en claro y oscuro: cada pantalla dibuja su propio encabezado -->
+    <style name="Theme.PrestSV" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ps_primary</item>
+        <item name="colorPrimaryVariant">@color/ps_primary</item>
+        <item name="colorOnPrimary">@color/ps_on_primary</item>
+        <item name="colorSecondary">@color/ps_accent</item>
+        <item name="colorSecondaryVariant">@color/ps_accent</item>
+        <item name="colorOnSecondary">@color/ps_bg</item>
+        <item name="android:colorBackground">@color/ps_bg</item>
+        <item name="colorSurface">@color/ps_surface</item>
+        <item name="colorOnBackground">@color/ps_text_primary</item>
+        <item name="colorOnSurface">@color/ps_text_primary</item>
+        <item name="colorError">@color/ps_danger</item>
+        <item name="android:windowBackground">@color/ps_bg</item>
+        <item name="android:statusBarColor">@color/ps_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

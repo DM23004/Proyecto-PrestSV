@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Paleta PrestSV (oscuro) -->
+    <color name="ps_bg">#0F172A</color>
+    <color name="ps_surface">#1E293B</color>
+    <color name="ps_surface_alt">#263449</color>
+    <color name="ps_stroke">#334155</color>
+    <color name="ps_stroke_strong">#475569</color>
+    <color name="ps_chip">#334155</color>
+    <color name="ps_text_primary">#F1F5F9</color>
+    <color name="ps_text_body">#CBD5E1</color>
+    <color name="ps_text_secondary">#94A3B8</color>
+    <color name="ps_text_hint">#64748B</color>
+    <color name="ps_accent">#93C5FD</color>
+    <color name="ps_accent_stroke">#3B5BA8</color>
+    <color name="ps_primary">#2F4FB8</color>
+    <color name="ps_on_primary">#FFFFFF</color>
+    <color name="ps_danger">#F87171</color>
+    <color name="ps_danger_text">#FCA5A5</color>
+    <color name="ps_danger_bg">#3B1D24</color>
+    <color name="ps_danger_stroke">#B91C1C</color>
+    <color name="ps_success">#34D399</color>
+    <color name="ps_success_text">#86EFAC</color>
+    <color name="ps_success_bg">#12372B</color>
+    <color name="ps_success_stroke">#166534</color>
+    <color name="ps_info_text">#7DD3FC</color>
+    <color name="ps_info_bg">#0C2F4A</color>
+</resources>
